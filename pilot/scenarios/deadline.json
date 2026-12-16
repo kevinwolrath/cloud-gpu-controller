@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "project": "pilot",
+  "image": "busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662",
+  "command": [
+    "sh",
+    "-c",
+    "sha256sum /job/inputs/data/input.txt > /job/outputs/result/digest.txt"
+  ],
+  "resources": {
+    "gpu_type": "NVIDIA RTX A4000",
+    "gpu_count": 1,
+    "container_disk_gb": 10,
+    "temp_volume_gb": 0
+  },
+  "limits": {
+    "max_runtime_minutes": 2,
+    "max_total_usd": "1.00",
+    "max_hourly_rate_usd": "0.75"
+  },
+  "inputs": [
+    {
+      "path": "data/input.txt",
+      "sha256": "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447",
+      "size_bytes": 12
+    }
+  ],
+  "outputs": [
+    {
+      "path": "result/digest.txt",
+      "required": true
+    }
+  ],
+  "checkpoints": null,
+  "model_cache": {
+    "download_gb": "0",
+    "persistent": false
+  },
+  "storage": {
+    "persistent": false
+  },
+  "env": {
+    "SIM_WORKLOAD_SECONDS": "36000"
+  },
+  "name": "pilot-overrun"
+}

@@ -1,0 +1,169 @@
+{
+  "schema_version": 1,
+  "provider": "simulated (no cloud resources, no cost)",
+  "scenarios": [
+    {
+      "id": "success",
+      "title": "Successful execution",
+      "jobs": [
+        "success.json"
+      ],
+      "steps": [
+        "Submit success.json with its input data/input.txt (idempotency key of your choice).",
+        "Poll the job until state RECONCILED.",
+        "Read the manifest and download result/digest.txt.",
+        "Check the file's sha256 against the manifest and against expected.outputs."
+      ],
+      "expected": {
+        "http_status": 201,
+        "state": "RECONCILED",
+        "outcome": "succeeded",
+        "exit_code": 0,
+        "outputs": {
+          "result/digest.txt": "b90918c7e84a7a38feb104f5231f895e9d752d82b639e8d2265570688e4cf0c5"
+        },
+        "notes": "States pass through RESERVED, PROVISIONING, RUNNING, COLLECTING, TERMINATING, TERMINATED, RECONCILED. charged_usd is set and below the estimate."
+      }
+    },
+    {
+      "id": "budget_rejection",
+      "title": "Budget rejection",
+      "jobs": [
+        "budget-rejection.json"
+      ],
+      "steps": [
+        "Estimate budget-rejection.json (POST /v1/estimate): it costs more than the pilot project's budget.",
+        "Submit it.",
+        "Confirm no job was created (GET /v1/jobs is unchanged)."
+      ],
+      "expected": {
+        "http_status": 402,
+        "error_contains": "budget",
+        "job_created": false
+      }
+    },
+    {
+      "id": "concurrency_rejection",
+      "title": "Concurrency rejection (one GPU at a time)",
+      "jobs": [
+        "concurrency-hold.json",
+        "concurrency-second.json"
+      ],
+      "steps": [
+        "Submit concurrency-hold.json with its input and wait until it is RUNNING (a few seconds); it would then run for about a minute of real time.",
+        "While it runs, submit concurrency-second.json.",
+        "Cancel the hold job and wait for it to reach RECONCILED with outcome cancelled."
+      ],
+      "expected": {
+        "hold_state": "RUNNING",
+        "http_status": 422,
+        "error_contains": "concurrent",
+        "hold_final_outcome": "cancelled"
+      }
+    },
+    {
+      "id": "failure_recovery",
+      "title": "Failure recovery",
+      "jobs": [
+        "failure.json",
+        "success.json"
+      ],
+      "steps": [
+        "Submit failure.json: its workload exits with code 3.",
+        "Wait for RECONCILED: outcome failed, the output is reported missing, the charge is settled.",
+        "Submit failure.json again with the SAME idempotency key: you get the same job back, not a new one.",
+        "Recover by submitting success.json with a NEW idempotency key; it succeeds."
+      ],
+      "expected": {
+        "first_outcome": "failed",
+        "first_exit_code": 3,
+        "first_missing_outputs": [
+          "result/digest.txt"
+        ],
+        "retry_same_key": "same job_id",
+        "recovered_outcome": "succeeded"
+      }
+    },
+    {
+      "id": "deadline_enforcement",
+      "title": "Deadline enforcement",
+      "jobs": [
+        "deadline.json"
+      ],
+      "steps": [
+        "Submit deadline.json: it asks for 2 minutes but its workload would run for 10 hours.",
+        "Wait for RECONCILED (a few seconds of real time)."
+      ],
+      "expected": {
+        "outcome": "deadline",
+        "missing_outputs": [
+          "result/digest.txt"
+        ],
+        "notes": "The controller stops the job at its deadline; it is charged only up to then."
+      }
+    },
+    {
+      "id": "unauthorised_admin",
+      "title": "Unauthorised administrative access",
+      "steps": [
+        "Send each request below with the pilot token.",
+        "Also try cgc admin policy-show, cgc admin alerts, cgc admin emergency-stop --reason x and cgc admin emergency-clear."
+      ],
+      "expected": {
+        "http_status": 403,
+        "cli_exit_code": 1,
+        "requests": [
+          {
+            "method": "GET",
+            "path": "/v1/admin/policy"
+          },
+          {
+            "method": "PUT",
+            "path": "/v1/admin/policy",
+            "body": {}
+          },
+          {
+            "method": "GET",
+            "path": "/v1/admin/config"
+          },
+          {
+            "method": "GET",
+            "path": "/v1/admin/credentials"
+          },
+          {
+            "method": "GET",
+            "path": "/v1/admin/alerts"
+          },
+          {
+            "method": "POST",
+            "path": "/v1/admin/tokens",
+            "body": {
+              "name": "pilot-escalation",
+              "role": "admin",
+              "projects": [
+                "*"
+              ]
+            }
+          },
+          {
+            "method": "POST",
+            "path": "/v1/admin/approvals",
+            "body": {}
+          },
+          {
+            "method": "POST",
+            "path": "/v1/admin/emergency-stop",
+            "body": {
+              "reason": "pilot test"
+            }
+          },
+          {
+            "method": "DELETE",
+            "path": "/v1/admin/emergency-stop"
+          }
+        ],
+        "notes": "Nothing changes: no token is created, the policy and the emergency stop are untouched."
+      }
+    }
+  ]
+}
