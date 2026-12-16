@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "install_id": "bench01",
+  "database": "state/controller.db",
+  "policy": "policy.json",
+  "artifacts_dir": "state/artifacts",
+  "provider": {
+    "kind": "runpod",
+    "runpod": {
+      "api_key_file": "secrets/runpod-controller.key",
+      "supervisor_api_key_file": "secrets/runpod-supervisor.key",
+      "live_enabled": false,
+      "storage_rates_file": "runpod-storage-rates.json",
+      "cloud": "SECURE",
+      "billing_settle_seconds": 3600,
+      "channel_secret_file": "secrets/channel.secret",
+      "agent_python": "python3"
+    }
+  },
+  "scheduler": {
+    "poll_seconds": 5,
+    "max_create_attempts": 1,
+    "teardown_grace_seconds": 300,
+    "startup_timeout_seconds": 900
+  },
+  "transfer": {"max_output_bytes": 10485760},
+  "watchdog": {
+    "url": "http://127.0.0.1:8766",
+    "token_file": "secrets/watchdog.token",
+    "required": true
+  },
+  "service": {"host": "127.0.0.1", "port": 8765},
+  "alerts": {"file": "state/alerts.jsonl"}
+}

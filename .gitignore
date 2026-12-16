@@ -17,3 +17,4 @@ local/
 *.key
 *.pem
 admin-config.json
+!examples/live-benchmark/admin-config.json
