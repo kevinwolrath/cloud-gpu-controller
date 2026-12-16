@@ -1,5 +1,6 @@
 {
   "tests/acceptance/test_issue1_foundation.py": "d4345432b2898215a6bc40cdfc7d4507f1ef5a90ee1f006c2a2bc4e945728381",
   "tests/acceptance/test_issue2_budget.py": "5fb5871b0eeb6892c634cb0f54058f3d73488e7987fbe86e1ea7baf5e13158a3",
+  "tests/acceptance/test_issue3_lifecycle.py": "689ea144639cd4bf376947c7c89818eb7098867c4398e6d8a702be1e90cc2a64",
   "tests/conftest.py": "bd363831a20d0befa617c31634134e7848b26df0585ffe5db9a2faeb83a1362c"
 }
