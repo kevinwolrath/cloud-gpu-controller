@@ -164,6 +164,25 @@ def submit(
 
 
 @app.command()
+def whoami(server: ServerOpt = "http://127.0.0.1:8765", token: TokenOpt = "") -> None:
+    """Show the token's name, role and project scope."""
+    _echo_json(_call(server, token, "GET", "/v1/whoami"))
+
+
+@app.command()
+def jobs(server: ServerOpt = "http://127.0.0.1:8765", token: TokenOpt = "") -> None:
+    """List the jobs of the projects this token may use."""
+    _echo_json(_call(server, token, "GET", "/v1/jobs"))
+
+
+@app.command()
+def manifest(job_id: Annotated[str, typer.Argument()], server: ServerOpt = "http://127.0.0.1:8765",
+             token: TokenOpt = "") -> None:
+    """Show a job's artifact manifest: verified outputs and checkpoints with sha256, and missing outputs."""
+    _echo_json(_call(server, token, "GET", f"/v1/jobs/{job_id}/manifest"))
+
+
+@app.command()
 def status(job_id: Annotated[str, typer.Argument()], server: ServerOpt = "http://127.0.0.1:8765",
            token: TokenOpt = "") -> None:
     """Show a job's state, outcome, deadline and charges."""
@@ -222,15 +241,24 @@ def cancel(job_id: Annotated[str, typer.Argument()], server: ServerOpt = "http:/
 @app.command()
 def serve(config: ConfigOpt) -> None:
     """Run the controller service (administrator)."""
+    import signal
+    import threading
+
     from cloud_gpu_controller.app import ControllerApp
 
     controller = ControllerApp.from_config_file(config)
     server = controller.serve()
+    stop = threading.Event()
+    for name in ("SIGTERM", "SIGINT", "SIGBREAK"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda *_: stop.set())
     typer.echo(f"controller listening on {server.url}")
     try:
-        controller.run_forever()
+        controller.run_forever(stop)
     finally:
         server.shutdown()
+        controller.db.close()
+    typer.echo("controller stopped")
 
 
 @admin_app.command("init")
@@ -256,6 +284,16 @@ def admin_token_create(
 
     controller = ControllerApp.from_config_file(config)
     typer.echo(controller.tokens.create(name, role=role, projects=list(project or [])))
+
+
+@admin_app.command("token-revoke")
+def admin_token_revoke(config: ConfigOpt, name: Annotated[str, typer.Option()]) -> None:
+    """Revoke a token by name in the controller database. It stops working at once."""
+    from cloud_gpu_controller.app import ControllerApp
+
+    controller = ControllerApp.from_config_file(config)
+    controller.tokens.revoke(name)
+    typer.echo(f"token {name!r} revoked")
 
 
 @admin_app.command("policy-set")

@@ -6,7 +6,7 @@
   "artifacts_dir": "state/artifacts",
   "provider": {
     "kind": "simulator",
-    "simulator": {"state": "state/simulator.db", "seed": 1},
+    "simulator": {"state": "state/simulator.db", "seed": 1, "time_scale": 60},
     "runpod": {
       "api_key_file": "secrets/runpod-controller.key",
       "supervisor_api_key_file": "secrets/runpod-supervisor.key",

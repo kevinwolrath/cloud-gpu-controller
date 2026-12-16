@@ -13,7 +13,9 @@ Behaviour is deterministic for a given seed and sequence of calls:
   with a container runtime attached (issue #6) the real container runs instead;
 * charges accrue per second (compute plus container disk, or volume size) and become
   final ``billing_delay_seconds`` after termination;
-* ``stop_at`` stops an instance provider-side (it keeps billing disk), as RunPod does.
+* ``stop_at`` stops an instance provider-side (it keeps billing disk), as RunPod does;
+* virtual time moves only through ``clock.advance`` unless ``time_scale`` makes it run at
+  that many virtual seconds per real second (a standalone application needs this).
 
 Faults are injected with :meth:`SimulatorProvider.inject` and persist in the state file.
 A ``role="supervisor"`` simulator models the supervisor's restricted credential: it can
@@ -92,13 +94,14 @@ class SimulatorProvider(Provider):
                  boot_seconds: int = 60, billing_delay_seconds: int = 300, consistency_seconds: int = 60,
                  default_workload_seconds: int = 120, catalog: dict[str, int] | None = None,
                  balance_micros: int = 50_000_000, runtime: WorkloadRunner | None = None,
-                 role: str = "controller", transfer_bytes_per_second: int = 0) -> None:
+                 role: str = "controller", transfer_bytes_per_second: int = 0,
+                 time_scale: int | None = None) -> None:
         if role not in ("controller", "supervisor"):
             raise ValueError(f"unknown credential role {role!r}")
         self.role = role
         self.state_path = Path(state_path)
         self.db = Database(self.state_path)
-        self.clock = VirtualClock(self.state_path, start=start_time)
+        self.clock = VirtualClock(self.state_path, start=start_time, time_scale=time_scale)
         self.seed = seed
         self.boot_seconds = boot_seconds
         self.billing_delay_seconds = billing_delay_seconds

@@ -42,7 +42,7 @@ def build_provider(config: ControllerConfig, base_dir: Path, policy_store: Polic
             resolve(base_dir, sim.state), seed=sim.seed, start_time=sim.start_time, boot_seconds=sim.boot_seconds,
             billing_delay_seconds=sim.billing_delay_seconds, consistency_seconds=sim.consistency_seconds,
             default_workload_seconds=sim.default_workload_seconds, runtime=runtime,
-            transfer_bytes_per_second=sim.transfer_bytes_per_second,
+            transfer_bytes_per_second=sim.transfer_bytes_per_second, time_scale=sim.time_scale,
             role="supervisor" if role == "supervisor" else "controller", **overrides,
         )
     if kind == "runpod":

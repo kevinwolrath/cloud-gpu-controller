@@ -212,6 +212,10 @@ class JobService:
         if len(data) != item.size_bytes or hashlib.sha256(data).hexdigest() != item.sha256:
             raise JobError(f"input {rel!r} does not match its declared size and sha256")
         if self.get(job_id).state != JobState.RESERVED:
+            staged = self.db.conn.execute("SELECT sha256 FROM job_inputs WHERE job_id = ? AND path = ?",
+                                          (job_id, rel)).fetchone()
+            if staged is not None and staged["sha256"] == item.sha256:
+                return  # a retried upload of the file already staged: nothing to do
             raise JobError("inputs can only be staged before provisioning")
         atomic_write(self.input_path(job_id, rel), data)
         with self.db.transaction() as conn:

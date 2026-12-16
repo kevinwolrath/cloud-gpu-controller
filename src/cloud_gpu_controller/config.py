@@ -21,6 +21,9 @@ class SimulatorConfig(StrictModel):
     default_workload_seconds: Annotated[StrictInt, Field(gt=0)] = 120
     runtime: Literal["synthetic", "docker"] = "synthetic"
     transfer_bytes_per_second: Annotated[StrictInt, Field(ge=0)] = 0  # 0: transfers take no virtual time
+    # Virtual seconds per real second. 0: virtual time moves only when advanced (tests).
+    # Any running application (cgc serve) needs a positive value, or jobs never progress.
+    time_scale: Annotated[StrictInt, Field(ge=0, le=86400)] = 0
     docker_memory: Annotated[str, Field(pattern=r"^[0-9]+[kmg]$")] = "1g"
     docker_cpus: Annotated[str, Field(pattern=r"^[0-9]+(\.[0-9]+)?$")] = "1"
     docker_pids_limit: Annotated[StrictInt, Field(gt=0, le=65536)] = 256

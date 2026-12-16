@@ -6,6 +6,7 @@ import json
 import os
 import socket
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -163,12 +164,13 @@ class ControllerApp:
         return RunningServer(self, host or self.config.service.host,
                              self.config.service.port if port is None else port).start()
 
-    def run_forever(self) -> None:
-        """Run the scheduler loop in the foreground (the HTTP server runs in its own thread)."""
+    def run_forever(self, stop: threading.Event | None = None) -> None:
+        """Run the scheduler until ``stop`` is set (the HTTP server runs in its own thread)."""
+        stop = stop or threading.Event()
         thread = self.start_scheduler()
         try:
-            while True:
-                time.sleep(3600)
+            while not stop.wait(3600):
+                pass
         finally:
             thread.stop()
 
