@@ -1,13 +1,14 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-16T15:30:00Z",
+  "updated_at": "2026-12-16T13:00:00Z",
   "completed_issues": [
     1,
     2,
     3,
     4,
     5,
-    6
+    6,
+    9
   ],
   "current_issue": null,
   "next_task": "NEXT_TASK.md",
@@ -21,14 +22,17 @@
     "checkpoints/CURRENT.json"
   ],
   "last_verified": {
-    "issue": 6,
-    "commit": "2e9f6a9",
-    "evidence": "evidence/issue-6/README.md"
+    "issue": 9,
+    "commit": "d017718",
+    "evidence": "evidence/issue-9/README.md"
   },
   "notes": [
     "Live mode is disabled by default; it needs admin config + policy + CGC_ALLOW_LIVE=1 (providers/factory.py).",
     "Supervisor: cgc supervisor run (restricted credential, durable 'supervisor' lease); emergency stop lives in settings key 'emergency_stop' (emergency.py).",
     "Container runtime: provider.simulator.runtime='docker' (runtime.py); transfers in transfer.py with durable offsets (transfers table).",
+    "RunPod workload channel: agent/pod_agent.py behind the RunPod HTTP proxy, enabled by provider.runpod.channel_secret_file (providers/runpod_channel.py).",
+    "Independent watchdog: cgc watchdog run on a separate host (watchdog.py); watchdog.required makes provisioning fail closed without a registration.",
+    "Issue #7 is prepared in examples/live-benchmark/ (US$1.00 ceiling, US$0.75/h, 30 min, 1 GPU, 0 retries); live mode is off.",
     "Stop before issue #7: live spend needs explicit owner approval."
   ],
   "blocked_issue": 7,
