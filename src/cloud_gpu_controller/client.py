@@ -51,6 +51,25 @@ class ServiceClient:
                 payload = {"error": raw.decode(errors="replace")[:500]}
             return exc.code, payload
 
+    def get_bytes(self, path: str, *, limit: int = 1024 ** 3) -> bytes:
+        """GET a raw (octet-stream) response, reading at most ``limit`` bytes."""
+        req = urllib.request.Request(self.base_url + path, method="GET")  # noqa: S310
+        if self._token:
+            req.add_header("Authorization", f"Bearer {self._token}")
+        try:
+            with self._opener.open(req, timeout=self.timeout) as resp:
+                data = resp.read(limit + 1)
+        except urllib.error.HTTPError as exc:
+            raw = exc.read(1_000_000)
+            try:
+                payload = json.loads(raw) if raw else None
+            except json.JSONDecodeError:
+                payload = {"error": raw.decode(errors="replace")[:500]}
+            raise ServiceError(exc.code, payload) from None
+        if len(data) > limit:
+            raise ServiceError(413, {"error": f"response larger than {limit} bytes"})
+        return data
+
     def call(self, method: str, path: str, body: Any = None) -> Any:
         status, payload = self.request(method, path, body)
         if status >= 400:

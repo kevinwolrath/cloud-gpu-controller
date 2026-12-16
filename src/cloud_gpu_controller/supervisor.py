@@ -332,7 +332,7 @@ class SupervisorApp:
                 teardown_grace_seconds=self.config.scheduler.teardown_grace_seconds, alert=self.alert,
                 provisioning_blocked=lambda: emergency_stop_reason(self.db),
                 termination_alert_after=sc.termination_retry_limit, retention_allowed=self.retention_allowed,
-                actor="supervisor",
+                actor="supervisor", transfer_limits=None,  # the supervisor never transfers artifacts
             )
             self._supervisor = Supervisor(
                 db=self.db, provider=self.provider, jobs=self.jobs, scheduler=scheduler, leases=self.leases,

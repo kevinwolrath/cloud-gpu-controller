@@ -147,6 +147,7 @@ def _job_errors(fn):  # type: ignore[no-untyped-def]
     from cloud_gpu_controller.emergency import EmergencyStopError
     from cloud_gpu_controller.jobs import JobError, JobNotFoundError
     from cloud_gpu_controller.ledger import BudgetExceededError
+    from cloud_gpu_controller.paths import UnsafePathError
     from cloud_gpu_controller.providers.base import PricingError, ProviderError
 
     def wrapper(app: ControllerApp, request: Request) -> tuple[int, Any]:
@@ -156,6 +157,8 @@ def _job_errors(fn):  # type: ignore[no-untyped-def]
             raise HttpError(404, f"job not found: {exc}") from exc
         except EmergencyStopError as exc:
             raise HttpError(423, str(exc)) from exc
+        except UnsafePathError as exc:
+            raise HttpError(400, f"unsafe path: {exc}") from exc
         except PolicyViolationError as exc:
             raise HttpError(422, f"policy violation: {exc}") from exc
         except BudgetExceededError as exc:
@@ -205,7 +208,7 @@ def estimate(app: ControllerApp, request: Request) -> tuple[int, Any]:
         "total_usd": format_usd(est.total_micros), "hourly_rate_usd": format_usd(est.hourly_rate_micros),
         "lines_usd": {k: format_usd(v) for k, v in est.lines().items()},
         "billable_seconds": est.billable_seconds, "model_download_seconds": est.model_download_seconds,
-        "temporary_storage_gb": est.temporary_storage_gb,
+        "temporary_storage_gb": est.temporary_storage_gb, "model_cache_usd": format_usd(est.model_cache_micros),
     })
 
 
@@ -255,3 +258,40 @@ def upload_input(app: ControllerApp, request: Request) -> tuple[int, Any]:
         raise HttpError(400, "raw body and ?path= are required")
     app.jobs.stage_input(job.job_id, path, request.body)
     return status_ok({"job_id": job.job_id, "staged": path})
+
+
+@router.add("GET", "/v1/jobs/{job_id}/manifest", "agent")
+@_job_errors
+def job_manifest(app: ControllerApp, request: Request) -> tuple[int, Any]:
+    job = _job_for(app, request)
+    return status_ok(app.jobs.manifest(job.job_id))
+
+
+@router.add("GET", "/v1/jobs/{job_id}/outputs", "agent")
+@_job_errors
+def job_output(app: ControllerApp, request: Request) -> tuple[int, Any]:
+    """Serve one verified output or checkpoint. Only files whose transfer completed with a
+    matching hash are served, and their hash is checked again before sending."""
+    import hashlib
+
+    from cloud_gpu_controller.schema import validate_relative_path
+
+    job = _job_for(app, request)
+    path = request.q("path")
+    if not path:
+        raise HttpError(400, "?path= is required")
+    try:
+        validate_relative_path(path)
+    except ValueError as exc:
+        raise HttpError(400, f"unsafe path: {exc}") from exc
+    row = app.db.conn.execute("SELECT expected_sha256, size FROM transfers WHERE job_id = ? AND path = ? "
+                              "AND status = 'complete'", (job.job_id, path)).fetchone()
+    if row is None:
+        raise HttpError(404, "no verified artifact at that path")
+    target = app.jobs.output_path(job.job_id, path)
+    if not target.is_file() or target.stat().st_size != row["size"]:
+        raise HttpError(404, "no verified artifact at that path")
+    data = target.read_bytes()
+    if hashlib.sha256(data).hexdigest() != row["expected_sha256"]:
+        raise HttpError(409, "stored artifact no longer matches its recorded hash")
+    return 200, data

@@ -36,11 +36,13 @@ def build_provider(config: ControllerConfig, base_dir: Path, policy_store: Polic
         if runtime is None and sim.runtime == "docker":
             from cloud_gpu_controller.runtime import DockerRuntime
 
-            runtime = DockerRuntime()
+            runtime = DockerRuntime(memory=sim.docker_memory, cpus=sim.docker_cpus, pids_limit=sim.docker_pids_limit,
+                                    timeout_seconds=sim.docker_timeout_seconds)
         return SimulatorProvider(
             resolve(base_dir, sim.state), seed=sim.seed, start_time=sim.start_time, boot_seconds=sim.boot_seconds,
             billing_delay_seconds=sim.billing_delay_seconds, consistency_seconds=sim.consistency_seconds,
             default_workload_seconds=sim.default_workload_seconds, runtime=runtime,
+            transfer_bytes_per_second=sim.transfer_bytes_per_second,
             role="supervisor" if role == "supervisor" else "controller", **overrides,
         )
     if kind == "runpod":

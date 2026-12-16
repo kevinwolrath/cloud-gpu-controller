@@ -211,6 +211,7 @@ def parse_time(value: str) -> int:
 class RunPodProvider(Provider):
     name = "runpod"
     billable = True
+    supports_workload_channel = False  # no file API on pods; see docs/providers/runpod.md
 
     def __init__(self, *, api_key: str | ProviderCredential, transport: Transport, install_id: str,
                  clock: Callable[[], int], storage_rates: StorageRates | None, data_center_id: str | None = None,

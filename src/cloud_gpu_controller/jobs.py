@@ -75,7 +75,9 @@ def add_event(conn: sqlite3.Connection, job_id: str, at: int, kind: str, message
 
 
 class JobService:
-    def __init__(self, db: Database, budget: BudgetService, artifacts_root: Path, clock: Callable[[], int]) -> None:
+    def __init__(self, db: Database, budget: BudgetService, artifacts_root: Path, clock: Callable[[], int],
+                 workload_channel: Callable[[], bool] | None = None) -> None:
+        self.workload_channel = workload_channel or (lambda: True)
         self.db = db
         self.budget = budget
         self.artifacts_root = artifacts_root
@@ -89,6 +91,11 @@ class JobService:
         stopped = emergency_stop_reason(self.db)
         if stopped is not None:
             raise EmergencyStopError(f"emergency stop is active ({stopped}); no new jobs are accepted")
+        if not self.workload_channel():
+            from cloud_gpu_controller.budget import PolicyViolationError
+
+            raise PolicyViolationError("the configured provider cannot transfer job files (no workload channel); "
+                                       "refusing before anything is reserved or provisioned")
 
         def create_job(conn: sqlite3.Connection, auth: Authorization) -> None:
             self._insert(conn, auth)
@@ -158,6 +165,35 @@ class JobService:
         return self.get(job_id)
 
     # ----------------------------------------------------------------- artifacts
+    def manifest(self, job_id: str) -> dict[str, Any]:
+        """Inputs (declared, hash-checked), verified outputs and checkpoints, and cache accounting."""
+        job = self.get(job_id)
+        spec = self.spec(job_id)
+
+        def done(kind: str) -> list[dict[str, Any]]:
+            return [dict(r) for r in self.db.conn.execute(
+                "SELECT path, expected_sha256 AS sha256, size FROM transfers WHERE job_id = ? AND kind = ? "
+                "AND status = 'complete' ORDER BY path", (job_id, kind))]
+
+        auth = self.db.conn.execute("SELECT model_cache_micros FROM authorizations WHERE job_id = ?",
+                                    (job_id,)).fetchone()
+        return {
+            "job_id": job_id, "state": job.state, "outcome": job.outcome, "image": spec.image,
+            "inputs": [{"path": i.path, "sha256": i.sha256, "size": i.size_bytes} for i in spec.inputs],
+            "outputs": done("output"),
+            "checkpoints": done("checkpoint"),
+            "missing": job.missing_outputs,
+            "model_cache": {"download_gb": str(spec.model_cache.download_gb),
+                            "persistent": spec.model_cache.persistent,
+                            "estimated_micros": int(auth["model_cache_micros"]) if auth is not None else 0},
+        }
+
+    def write_manifest(self, job_id: str) -> dict[str, Any]:
+        data = self.manifest(job_id)
+        atomic_write(self.job_dir(job_id) / "manifest.json",
+                     (json.dumps(data, indent=2, sort_keys=True) + "\n").encode())
+        return data
+
     def job_dir(self, job_id: str) -> Path:
         return self.artifacts_root / job_id
 

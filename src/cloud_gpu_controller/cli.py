@@ -179,6 +179,37 @@ def logs(job_id: Annotated[str, typer.Argument()], server: ServerOpt = "http://1
 
 
 @app.command()
+def fetch(job_id: Annotated[str, typer.Argument()],
+          dest: Annotated[Path, typer.Option("--dest", help="Directory to write outputs and checkpoints into.")],
+          server: ServerOpt = "http://127.0.0.1:8765", token: TokenOpt = "") -> None:
+    """Download a job's verified outputs and checkpoints, checking every sha256."""
+    import hashlib
+    from urllib.parse import quote
+
+    from cloud_gpu_controller.client import ServiceError
+    from cloud_gpu_controller.paths import UnsafePathError, atomic_write, safe_join
+
+    manifest = _call(server, token, "GET", f"/v1/jobs/{job_id}/manifest")
+    assert isinstance(manifest, dict)
+    client = _client(server, token)
+    written = []
+    for entry in [*manifest.get("outputs", []), *manifest.get("checkpoints", [])]:
+        try:
+            target = safe_join(dest, entry["path"])
+            data = client.get_bytes(f"/v1/jobs/{job_id}/outputs?path={quote(entry['path'])}")
+        except (UnsafePathError, ServiceError) as exc:
+            typer.echo(f"error: {entry.get('path')}: {exc}", err=True)
+            raise typer.Exit(1) from exc
+        if len(data) != entry["size"] or hashlib.sha256(data).hexdigest() != entry["sha256"]:
+            typer.echo(f"error: {entry['path']}: hash mismatch; not written", err=True)
+            raise typer.Exit(1)
+        atomic_write(target, data)
+        written.append(entry["path"])
+    _echo_json({"job_id": job_id, "written": written, "missing": manifest.get("missing", []),
+                "dest": str(dest)})
+
+
+@app.command()
 def cancel(job_id: Annotated[str, typer.Argument()], server: ServerOpt = "http://127.0.0.1:8765",
            token: TokenOpt = "") -> None:
     """Request cancellation. The job still terminates and reconciles its charges."""

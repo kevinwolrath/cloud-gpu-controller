@@ -16,7 +16,6 @@ Rules that make crash recovery and ambiguity safe:
 
 from __future__ import annotations
 
-import hashlib
 import json
 import sqlite3
 import threading
@@ -29,7 +28,6 @@ from cloud_gpu_controller.faults import CrashPlan
 from cloud_gpu_controller.jobs import JobRecord, JobService, add_event
 from cloud_gpu_controller.ledger import Ledger
 from cloud_gpu_controller.lifecycle import FINAL_STATES, JobState, Outcome, check_transition
-from cloud_gpu_controller.paths import atomic_write
 from cloud_gpu_controller.providers.base import (
     AmbiguousCreateError,
     FileEntry,
@@ -40,12 +38,13 @@ from cloud_gpu_controller.providers.base import (
     ProviderUnavailableError,
     ResourceKind,
     ResourceStatus,
+    UnsupportedCapabilityError,
     WorkloadSpec,
     owned_name,
 )
 from cloud_gpu_controller.schema import JobSpec
+from cloud_gpu_controller.transfer import Downloader, Status, TransferLimits, discard_partials
 
-READ_CHUNK = 1 << 20
 TERMINAL_STATUSES = (ResourceStatus.TERMINATED,)
 
 
@@ -54,6 +53,7 @@ class Collection:
     collected: list[str]
     missing: list[str]
     complete: bool  # False when a transient error interrupted collection
+    deadline: bool = False  # True when the job's deadline stopped collection
 
 
 class Scheduler:
@@ -62,7 +62,8 @@ class Scheduler:
                  alert: Callable[[str, str, dict[str, Any]], None] | None = None,
                  provisioning_blocked: Callable[[], str | None] | None = None,
                  termination_alert_after: int = 3,
-                 retention_allowed: Callable[[str], bool] | None = None, actor: str = "controller") -> None:
+                 retention_allowed: Callable[[str], bool] | None = None, actor: str = "controller",
+                 transfer_limits: TransferLimits | None = None, workload_start_timeout_seconds: int = 600) -> None:
         self.db = db
         self.provider = provider
         self.jobs = jobs
@@ -76,6 +77,8 @@ class Scheduler:
         self.termination_alert_after = termination_alert_after
         self.retention_allowed = retention_allowed or (lambda project: True)
         self.actor = actor
+        self.workload_start_timeout_seconds = workload_start_timeout_seconds
+        self.downloader = Downloader(db, provider, clock, transfer_limits or TransferLimits())
         self.crash_plan = CrashPlan()
 
     # ----------------------------------------------------------------- loop
@@ -358,26 +361,58 @@ class Scheduler:
         started = bool(self.db.conn.execute("SELECT workload_started FROM jobs WHERE job_id = ?",
                                             (job.job_id,)).fetchone()[0])
         if not started:
-            for item in spec.inputs:
-                self.provider.upload_file(job.provider_id, item.path,
-                                          self.jobs.input_path(job.job_id, item.path).read_bytes())
-            self.provider.start_workload(job.provider_id, WorkloadSpec(
-                command=tuple(spec.command), env=tuple(sorted(spec.env.items())),
-                outputs=tuple(o.path for o in spec.outputs),
-                checkpoint_dir=spec.checkpoints.path if spec.checkpoints else None,
-            ))
+            try:
+                for item in spec.inputs:  # only declared, hash-verified inputs are ever uploaded
+                    self.provider.upload_file(job.provider_id, item.path,
+                                              self.jobs.input_path(job.job_id, item.path).read_bytes())
+                self.provider.start_workload(job.provider_id, WorkloadSpec(
+                    command=tuple(spec.command), env=tuple(sorted(spec.env.items())),
+                    outputs=tuple(o.path for o in spec.outputs),
+                    checkpoint_dir=spec.checkpoints.path if spec.checkpoints else None,
+                ))
+            except ProviderError as exc:
+                # Do not burn budget until the deadline if the workload cannot be started at all.
+                waited = self.clock() - job.updated_at  # updated_at: when the job became RUNNING
+                if waited >= self.workload_start_timeout_seconds:
+                    return self._to_terminating(job, Outcome.FAILED, f"workload not started within {waited}s: {exc}",
+                                                self._required_missing(spec, []))
+                self._note(job.job_id, "warning", f"workload start failed ({type(exc).__name__}: {exc}); retrying")
+                return False
             self.crash_plan.check("RUNNING:after_provider_call")
             self._set(job.job_id, workload_started=1)
             self._note(job.job_id, "info", f"uploaded {len(spec.inputs)} input(s) and started workload")
             return True
         status = self.provider.workload_status(job.provider_id)
         if status.state != "exited":
-            return False
+            return self._poll_checkpoints(job, spec)
         with self.db.transaction() as conn:
             self.crash_plan.check("RUNNING:before_commit")
             self._transition(conn, job, JobState.COLLECTING, f"workload exited with code {status.exit_code}",
                              exit_code=status.exit_code)
         return True
+
+    def _poll_checkpoints(self, job: JobRecord, spec: JobSpec) -> bool:
+        """Retrieve new checkpoints every ``interval_minutes`` so the local copy stays
+        authoritative even if the job is stopped at its deadline."""
+        if spec.checkpoints is None:
+            return False
+        now = self.clock()
+        last = self.db.conn.execute("SELECT last_checkpoint_at FROM jobs WHERE job_id = ?",
+                                    (job.job_id,)).fetchone()[0]
+        if last is not None and now - last < spec.checkpoints.interval_minutes * 60:
+            return False
+        assert job.provider_id is not None
+        try:
+            manifest = self.provider.output_manifest(job.provider_id)
+        except UnsupportedCapabilityError:
+            manifest = ()
+        result = self._fetch(job, spec, manifest, kinds=("checkpoint",))
+        self._set(job.job_id, last_checkpoint_at=now)
+        self.jobs.write_manifest(job.job_id)
+        if result.deadline:
+            return self._to_terminating(job, Outcome.DEADLINE, "deadline reached while retrieving checkpoints",
+                                        self._required_missing(spec, []))
+        return bool(manifest)
 
     # ----------------------------------------------------------------- COLLECTING
     def _collecting(self, job: JobRecord, listing: list[ProviderResource] | None) -> bool:
@@ -397,6 +432,11 @@ class Scheduler:
         result = self.collect(job, spec, status.manifest)
         self.crash_plan.check("COLLECTING:after_provider_call")
         self._set(job.job_id, collected_outputs=json.dumps(result.collected))
+        self.jobs.write_manifest(job.job_id)
+        if result.deadline:
+            return self._to_terminating(self.jobs.get(job.job_id), Outcome.DEADLINE,
+                                        "deadline reached during collection; terminating regardless",
+                                        result.missing)
         if not result.complete:
             return True
         missing = self._required_missing(spec, result.collected)
@@ -415,36 +455,39 @@ class Scheduler:
         return True
 
     def collect(self, job: JobRecord, spec: JobSpec, manifest: tuple[FileEntry, ...]) -> Collection:
-        """Download declared outputs listed in the workload manifest and verify their hashes."""
-        assert job.provider_id is not None
-        by_path = {f.path: f for f in manifest}
-        collected = list(job.collected_outputs)
-        for output in spec.outputs:
-            if output.path in collected or output.path not in by_path:
-                continue
-            entry = by_path[output.path]
-            try:
-                data = self._download(job.provider_id, entry)
-            except ProviderUnavailableError as exc:
-                self._note(job.job_id, "warning", f"transfer interrupted for {entry.path}: {exc}")
-                return Collection(collected, self._required_missing(spec, collected), complete=False)
-            if hashlib.sha256(data).hexdigest() != entry.sha256 or len(data) != entry.size:
-                self._note(job.job_id, "error", f"hash mismatch for {entry.path}; output rejected")
-                continue
-            atomic_write(self.jobs.output_path(job.job_id, entry.path), data)
-            collected.append(entry.path)
-        return Collection(collected, self._required_missing(spec, collected), complete=True)
+        """Retrieve declared outputs and checkpoints listed in the workload manifest, verifying
+        each hash. Undeclared files are never transferred."""
+        return self._fetch(job, spec, manifest, kinds=("output", "checkpoint"))
 
-    def _download(self, provider_id: str, entry: FileEntry) -> bytes:
-        chunks: list[bytes] = []
-        offset = 0
-        while offset < entry.size:
-            chunk = self.provider.read_file(provider_id, entry.path, offset, min(READ_CHUNK, entry.size - offset))
-            if not chunk:
+    def _fetch(self, job: JobRecord, spec: JobSpec, manifest: tuple[FileEntry, ...] | list[FileEntry],
+               kinds: tuple[str, ...]) -> Collection:
+        assert job.provider_id is not None
+        declared = {o.path for o in spec.outputs}
+        prefix = spec.checkpoints.path + "/" if spec.checkpoints else None
+        wanted: list[tuple[str, FileEntry]] = []
+        for entry in manifest:
+            if entry.path in declared:
+                wanted.append(("output", entry))
+            elif prefix is not None and entry.path.startswith(prefix):
+                wanted.append(("checkpoint", entry))
+        wanted.sort(key=lambda item: (item[0] != "output", item[1].path))  # required outputs first
+        complete, deadline = True, False
+        root = self.jobs.job_dir(job.job_id) / "outputs"
+        for kind, entry in wanted:
+            if kind not in kinds:
+                continue
+            result = self.downloader.fetch(job_id=job.job_id, provider_id=job.provider_id, entry=entry,
+                                           dest_root=root, kind=kind, deadline_at=job.deadline_at)
+            if result.status == Status.DEADLINE:
+                deadline = True
                 break
-            chunks.append(chunk)
-            offset += len(chunk)
-        return b"".join(chunks)
+            if result.status == Status.INTERRUPTED:
+                complete = False
+                self._note(job.job_id, "warning", f"transfer of {entry.path} incomplete: {result.reason}")
+            elif result.status == Status.REJECTED:
+                self._note(job.job_id, "error", f"{kind} {entry.path} rejected: {result.reason}")
+        collected = [str(r["path"]) for r in self.downloader.completed(job.job_id, "output")]
+        return Collection(collected, self._required_missing(spec, collected), complete=complete, deadline=deadline)
 
     # ----------------------------------------------------------------- TERMINATING
     def _retained(self, job: JobRecord, resource_kind: str) -> bool:
@@ -505,6 +548,8 @@ class Scheduler:
             self.crash_plan.check("TERMINATING:before_commit")
             self._transition(conn, fresh, JobState.TERMINATED, "termination confirmed by provider",
                              terminated_at=self.clock())
+        discard_partials(self.jobs.job_dir(job.job_id) / "outputs")  # partial data is never published
+        self.jobs.write_manifest(job.job_id)
         return True
 
     def teardown(self, job: JobRecord, listing: list[ProviderResource] | None) -> bool:
@@ -571,14 +616,16 @@ class Scheduler:
                 conn.execute("UPDATE job_resources SET billed_micros = ?, billing_final = ? WHERE provider_id = ?",
                              (statement.amount_micros, int(is_final), row["provider_id"]))
         self.crash_plan.check("TERMINATED:after_provider_call")
-        with self.db.transaction() as conn:
-            if final:
+        if final:
+            with self.db.transaction() as conn:
                 self.ledger.record_charge(job.job_id, total, final=True, source="provider-billing")
                 self.ledger.settle(job.job_id)
                 self.crash_plan.check("TERMINATED:before_commit")
                 self._transition(conn, job, JobState.RECONCILED,
                                  f"final charges ${total / 1e6:.6f}; reservation settled", charged_micros=total)
-                return True
+            self.jobs.write_manifest(job.job_id)
+            return True
+        with self.db.transaction() as conn:
             if job.charged_micros != total:
                 self.ledger.record_charge(job.job_id, total, final=False, source="provider-billing")
                 conn.execute("UPDATE jobs SET charged_micros = ? WHERE job_id = ?", (total, job.job_id))

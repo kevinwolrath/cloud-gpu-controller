@@ -179,4 +179,25 @@ MIGRATIONS: list[tuple[int, str, list[str]]] = [
             )""",
         ],
     ),
+    (
+        6,
+        "artifact_transfers",
+        [
+            """CREATE TABLE transfers (
+                job_id TEXT NOT NULL REFERENCES jobs(job_id),
+                path TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                expected_sha256 TEXT NOT NULL,
+                size INTEGER NOT NULL,
+                offset INTEGER NOT NULL DEFAULT 0,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT 'pending',
+                reason TEXT,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (job_id, path)
+            )""",
+            "ALTER TABLE jobs ADD COLUMN last_checkpoint_at INTEGER",
+            "ALTER TABLE authorizations ADD COLUMN model_cache_micros INTEGER NOT NULL DEFAULT 0",
+        ],
+    ),
 ]

@@ -195,6 +195,9 @@ class Provider(ABC):
 
     # Seconds after an ambiguous create during which listings may not yet show the resource.
     consistency_seconds: int = 60
+    # Whether the adapter can move files to and from a running instance (see below). Jobs are
+    # refused at submission when it cannot, so no money is spent on a job that cannot run.
+    supports_workload_channel: bool = True
 
     # ----------------------------------------------------------------- workload channel
     # Moving files to and from a running instance and starting its workload. Adapters that
@@ -211,3 +214,7 @@ class Provider(ABC):
 
     def read_file(self, provider_id: str, path: str, offset: int, length: int) -> bytes:
         raise UnsupportedCapabilityError(f"{self.name}: file download is not supported")
+
+    def output_manifest(self, provider_id: str) -> tuple[FileEntry, ...]:
+        """Files currently in the running workload's output directory (for checkpoints)."""
+        raise UnsupportedCapabilityError(f"{self.name}: listing workload outputs is not supported")

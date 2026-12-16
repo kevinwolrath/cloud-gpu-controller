@@ -21,6 +21,7 @@ from cloud_gpu_controller.pricing import PriceBook
 from cloud_gpu_controller.scheduler import Scheduler, SchedulerThread
 from cloud_gpu_controller.service import RunningServer
 from cloud_gpu_controller.tokens import Principal, TokenStore
+from cloud_gpu_controller.transfer import TransferLimits
 
 
 class ControllerApp:
@@ -34,7 +35,8 @@ class ControllerApp:
         self.runpod_credential = ProviderCredential(resolve(base_dir, rp.api_key_file or "runpod-api-key.missing"))
         self.budget = BudgetService(self.db, policy=self.policy_store.load, prices=self.price_book, clock=self.now)
         self._provider: Any = None
-        self.jobs = JobService(self.db, self.budget, resolve(base_dir, config.artifacts_dir), self.now)
+        self.jobs = JobService(self.db, self.budget, resolve(base_dir, config.artifacts_dir), self.now,
+                               workload_channel=lambda: bool(getattr(self.provider, "supports_workload_channel", True)))
         self._scheduler: Scheduler | None = None
 
     @classmethod
@@ -60,8 +62,15 @@ class ControllerApp:
                 teardown_grace_seconds=sc.teardown_grace_seconds, alert=self.alert,
                 provisioning_blocked=self.provisioning_blocked, termination_alert_after=sc.termination_alert_after,
                 retention_allowed=lambda project: self.budget.approval_active(project, "persistent_storage"),
+                transfer_limits=self.transfer_limits(),
             )
         return self._scheduler
+
+    def transfer_limits(self) -> TransferLimits:
+        t = self.config.transfer
+        return TransferLimits(chunk_bytes=t.chunk_bytes, max_file_bytes=t.max_output_bytes,
+                              max_total_bytes=t.max_total_output_bytes, max_files=t.max_files,
+                              max_attempts=t.max_attempts)
 
     def start_scheduler(self, poll_seconds: float | None = None) -> SchedulerThread:
         from cloud_gpu_controller.leases import CONTROLLER, LeaseStore

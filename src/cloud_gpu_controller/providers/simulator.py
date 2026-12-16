@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -32,7 +33,7 @@ from typing import Any
 from cloud_gpu_controller.clock import VirtualClock
 from cloud_gpu_controller.db import Database
 from cloud_gpu_controller.money import ceil_div, rate_cost_micros
-from cloud_gpu_controller.paths import atomic_write, safe_join
+from cloud_gpu_controller.paths import atomic_write, safe_join, scan_tree
 from cloud_gpu_controller.providers.base import (
     AccountBalance,
     AmbiguousCreateError,
@@ -62,6 +63,7 @@ VOLUME_MICROS_PER_GB_HOUR = 96            # $0.07/GB/month
 FAULTS = (
     "ambiguous_create", "ambiguous_create_lost", "ambiguous_create_hidden", "duplicate_create", "create_fail",
     "terminate_fail", "delete_volume_fail", "outage", "billing_unavailable", "read_fail", "leave_volume",
+    "corrupt_read",
 )
 
 _SCHEMA = [
@@ -90,7 +92,7 @@ class SimulatorProvider(Provider):
                  boot_seconds: int = 60, billing_delay_seconds: int = 300, consistency_seconds: int = 60,
                  default_workload_seconds: int = 120, catalog: dict[str, int] | None = None,
                  balance_micros: int = 50_000_000, runtime: WorkloadRunner | None = None,
-                 role: str = "controller") -> None:
+                 role: str = "controller", transfer_bytes_per_second: int = 0) -> None:
         if role not in ("controller", "supervisor"):
             raise ValueError(f"unknown credential role {role!r}")
         self.role = role
@@ -105,6 +107,7 @@ class SimulatorProvider(Provider):
         self.catalog = dict(catalog or DEFAULT_CATALOG)
         self.balance_micros = balance_micros
         self.runtime = runtime
+        self.transfer_bytes_per_second = transfer_bytes_per_second
         self.workspace_root = self.state_path.parent / (self.state_path.stem + "-workspaces")
         with self.db.transaction() as conn:
             for stmt in _SCHEMA:
@@ -382,11 +385,7 @@ class SimulatorProvider(Provider):
             exit_code, log = self.runtime(workspace, spec, row["image"] or "")
         else:
             exit_code, log = self._synthetic_run(workspace, spec, row)
-        manifest = [
-            {"path": p.relative_to(workspace / "outputs").as_posix(),
-             "sha256": hashlib.sha256(p.read_bytes()).hexdigest(), "size": p.stat().st_size}
-            for p in sorted((workspace / "outputs").rglob("*")) if p.is_file() and not p.is_symlink()
-        ] if (workspace / "outputs").is_dir() else []
+        manifest = [{"path": rel, "sha256": sha, "size": size} for rel, sha, size in scan_tree(workspace / "outputs")]
         with self.db.transaction() as conn:
             conn.execute("UPDATE sim_resources SET exit_code = ?, manifest_json = ? WHERE provider_id = ? "
                          "AND exit_code IS NULL", (exit_code, json.dumps(manifest), provider_id))
@@ -395,26 +394,84 @@ class SimulatorProvider(Provider):
         return WorkloadStatus("exited", fresh["exit_code"], self._manifest(fresh), log[-4000:])
 
     def _synthetic_run(self, workspace: Path, spec: WorkloadSpec, row: Any) -> tuple[int, str]:
+        """Deterministic stand-in workload. Knobs (job env): SIM_EXIT_CODE, SIM_OUTPUT_BYTES (pad
+        each output to exactly N bytes), SIM_CHECKPOINT_SECONDS (one checkpoint file per period),
+        SIM_SYMLINK_TARGET / SIM_SYMLINK_DIR (write outputs as symlinks escaping the workspace,
+        as a hostile workload could)."""
         env = dict(spec.env)
         exit_code = int(env.get("SIM_EXIT_CODE", "0"))
+        self._synthetic_checkpoints(workspace, spec, row, int(row["workload_seconds"]))
         if exit_code == 0:
+            outputs = workspace / "outputs"
             for rel in spec.outputs:
+                if env.get("SIM_SYMLINK_DIR"):
+                    first = outputs / rel.split("/")[0]
+                    if not first.exists() and not first.is_symlink():
+                        outputs.mkdir(parents=True, exist_ok=True)
+                        os.symlink(env["SIM_SYMLINK_DIR"], first, target_is_directory=True)
+                    continue
+                if env.get("SIM_SYMLINK_TARGET"):
+                    link = safe_join(outputs, rel)
+                    link.parent.mkdir(parents=True, exist_ok=True)
+                    os.symlink(env["SIM_SYMLINK_TARGET"], link)
+                    continue
                 content = (f"simulated output\npath={rel}\nseed={self.seed}\n"
-                           f"command={hashlib.sha256(json.dumps(spec.command).encode()).hexdigest()}\n")
-                atomic_write(safe_join(workspace / "outputs", rel), content.encode())
+                           f"command={hashlib.sha256(json.dumps(spec.command).encode()).hexdigest()}\n").encode()
+                if env.get("SIM_OUTPUT_BYTES"):
+                    size = int(env["SIM_OUTPUT_BYTES"])
+                    filler = hashlib.sha256(f"{self.seed}:{rel}".encode()).hexdigest().encode()
+                    content = (content + filler * (size // len(filler) + 1))[:size]
+                atomic_write(safe_join(outputs, rel), content)
         return exit_code, f"simulated workload exited with {exit_code}\n"
+
+    def _synthetic_checkpoints(self, workspace: Path, spec: WorkloadSpec, row: Any, elapsed: int) -> None:
+        period = int(dict(spec.env).get("SIM_CHECKPOINT_SECONDS", "0"))
+        if not spec.checkpoint_dir or period <= 0:
+            return
+        for step in range(1, min(elapsed, int(row["workload_seconds"])) // period + 1):
+            path = safe_join(workspace / "outputs", f"{spec.checkpoint_dir}/step-{step:04d}.bin")
+            if not path.exists():
+                atomic_write(path, f"checkpoint {step} seed {self.seed}\n".encode() * 64)
+
+    def output_manifest(self, provider_id: str) -> tuple[FileEntry, ...]:
+        row = self._running_row(provider_id)
+        workspace = self._workspace(provider_id)
+        if row["workload_started_at"] is not None and row["exit_code"] is None and self.runtime is None:
+            workload = json.loads(row["workload_json"])
+            spec = WorkloadSpec(tuple(workload["command"]), tuple(sorted(workload["env"].items())),
+                                tuple(workload["outputs"]), workload.get("checkpoint_dir"))
+            self._synthetic_checkpoints(workspace, spec, row, self.clock.now() - row["workload_started_at"])
+        return tuple(FileEntry(rel, sha, size) for rel, sha, size in scan_tree(workspace / "outputs"))
 
     @staticmethod
     def _manifest(row: Any) -> tuple[FileEntry, ...]:
         return tuple(FileEntry(m["path"], m["sha256"], m["size"]) for m in json.loads(row["manifest_json"] or "[]"))
 
     def read_file(self, provider_id: str, path: str, offset: int, length: int) -> bytes:
+        """Read part of a workload output. ``read_fail`` (optional ``skip``: successful reads
+        before it fires) interrupts the transfer; ``corrupt_read`` flips a byte. With
+        ``transfer_bytes_per_second`` each read takes virtual time, like real egress."""
         self._running_row(provider_id)
-        if self._peek_fault("read_fail"):
-            with self.db.transaction() as conn:
-                self._take_fault(conn, "read_fail")
+        with self.db.transaction() as conn:
+            row = conn.execute("SELECT remaining, params FROM sim_faults WHERE name = 'read_fail'").fetchone()
+            fail = False
+            if row is not None and row["remaining"] > 0:
+                params = json.loads(row["params"])
+                if int(params.get("skip", 0)) > 0:
+                    params["skip"] = int(params["skip"]) - 1
+                    conn.execute("UPDATE sim_faults SET params = ? WHERE name = 'read_fail'", (json.dumps(params),))
+                else:
+                    fail = self._take_fault(conn, "read_fail") is not None
+        if fail:
             raise ProviderUnavailableError("simulated transfer interruption")
         target = safe_join(self._workspace(provider_id) / "outputs", path)
         with open(target, "rb") as fh:
             fh.seek(offset)
-            return fh.read(length)
+            data = fh.read(length)
+        with self.db.transaction() as conn:
+            if data and self._take_fault(conn, "corrupt_read") is not None:
+                data = bytes([data[0] ^ 0xFF]) + data[1:]
+            self._call(conn, "read_file", f"{path}@{offset}+{len(data)}")
+        if self.transfer_bytes_per_second and data:
+            self.clock.advance(ceil_div(len(data), self.transfer_bytes_per_second))
+        return data

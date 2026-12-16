@@ -23,6 +23,7 @@ class Estimate:
     overhead_micros: int
     storage_micros: int
     temporary_storage_gb: int
+    model_cache_micros: int = 0  # share of the total caused by the model cache (already included)
 
     @property
     def total_micros(self) -> int:
@@ -59,6 +60,11 @@ def estimate_job(spec: JobSpec, policy: Policy, prices: PriceBook, now: int) -> 
         keep_seconds = policy.storage.persistent_reservation_days * 86400
         storage_cost += ceil_div(keep_gb * storage.volume_micros_per_gb_hour * keep_seconds, 3600)
 
+    # Cache accounting: GPU time spent downloading, plus the disk the cache occupies while billed.
+    cache_gb = math.ceil(spec.model_cache.download_gb)
+    cache_micros = rate_cost_micros(rate, download)
+    cache_micros += ceil_div(cache_gb * storage.container_disk_micros_per_gb_hour * billable, 3600)
+
     margin = ceil_div((compute + overhead + storage_cost) * policy.overhead.safety_margin_percent, 100)
     return Estimate(
         hourly_rate_micros=rate,
@@ -70,4 +76,5 @@ def estimate_job(spec: JobSpec, policy: Policy, prices: PriceBook, now: int) -> 
         overhead_micros=overhead + margin,
         storage_micros=storage_cost,
         temporary_storage_gb=res.container_disk_gb + res.temp_volume_gb,
+        model_cache_micros=cache_micros if download else 0,
     )

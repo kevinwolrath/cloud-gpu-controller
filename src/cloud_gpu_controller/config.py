@@ -20,6 +20,11 @@ class SimulatorConfig(StrictModel):
     consistency_seconds: Annotated[StrictInt, Field(ge=0)] = 60
     default_workload_seconds: Annotated[StrictInt, Field(gt=0)] = 120
     runtime: Literal["synthetic", "docker"] = "synthetic"
+    transfer_bytes_per_second: Annotated[StrictInt, Field(ge=0)] = 0  # 0: transfers take no virtual time
+    docker_memory: Annotated[str, Field(pattern=r"^[0-9]+[kmg]$")] = "1g"
+    docker_cpus: Annotated[str, Field(pattern=r"^[0-9]+(\.[0-9]+)?$")] = "1"
+    docker_pids_limit: Annotated[StrictInt, Field(gt=0, le=65536)] = 256
+    docker_timeout_seconds: Annotated[StrictInt, Field(gt=0)] = 3600
 
 
 class RunPodConfig(StrictModel):
@@ -58,6 +63,14 @@ class SchedulerConfig(StrictModel):
     termination_alert_after: Annotated[StrictInt, Field(ge=1)] = 3
 
 
+class TransferConfig(StrictModel):
+    chunk_bytes: Annotated[StrictInt, Field(gt=0, le=64 * 1024 * 1024)] = 1024 * 1024
+    max_output_bytes: Annotated[StrictInt, Field(gt=0)] = 1024 ** 3
+    max_total_output_bytes: Annotated[StrictInt, Field(gt=0)] = 8 * 1024 ** 3
+    max_files: Annotated[StrictInt, Field(gt=0, le=100_000)] = 1000
+    max_attempts: Annotated[StrictInt, Field(ge=1, le=10)] = 2
+
+
 class AlertConfig(StrictModel):
     file: str = "alerts.jsonl"
 
@@ -72,6 +85,7 @@ class ControllerConfig(StrictModel):
     scheduler: SchedulerConfig = SchedulerConfig()
     service: ServiceConfig = ServiceConfig()
     supervisor: SupervisorConfig = SupervisorConfig()
+    transfer: TransferConfig = TransferConfig()
     alerts: AlertConfig = AlertConfig()
 
 

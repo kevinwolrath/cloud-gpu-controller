@@ -140,9 +140,9 @@ class BudgetService:
                     return self._check_same(again, digest)
                 conn.execute(
                     "INSERT INTO authorizations(idempotency_key, job_id, project, spec_hash, spec_json, deadline_at,"
-                    " created_at, total_micros) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    " created_at, total_micros, model_cache_micros) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (idempotency_key, job_id, spec.project, digest, spec.canonical_json(), deadline, now,
-                     est.total_micros),
+                     est.total_micros, est.model_cache_micros),
                 )
                 self.ledger.reserve(
                     job_id=job_id, project=spec.project, lines=est.lines(),

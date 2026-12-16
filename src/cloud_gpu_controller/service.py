@@ -98,9 +98,10 @@ def _handler_class(app: ControllerApp) -> type[BaseHTTPRequestHandler]:
             return  # access logs would include paths only; keep test output clean
 
         def _send(self, status: int, payload: Any) -> None:
-            data = json.dumps(payload, default=str).encode()
+            raw = isinstance(payload, bytes)
+            data = payload if raw else json.dumps(payload, default=str).encode()
             self.send_response(status)
-            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Type", "application/octet-stream" if raw else "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
