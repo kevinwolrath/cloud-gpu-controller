@@ -1,0 +1,22 @@
+ docs/providers/runpod.md                     |  84 ++++
+ examples/admin-config.example.json           |  20 +
+ examples/runpod-storage-rates.example.json   |   6 +
+ scripts/freeze_acceptance.py                 |  17 +-
+ src/cloud_gpu_controller/config.py           |   2 +
+ src/cloud_gpu_controller/providers/runpod.py | 567 +++++++++++++++++++++++++++
+ src/cloud_gpu_controller/scheduler.py        |   2 +-
+ tests/acceptance/AMENDMENTS.md               |  10 +
+ tests/acceptance/FROZEN.json                 |  14 +-
+ tests/acceptance/test_issue4_runpod.py       | 519 ++++++++++++++++++++++++
+ tests/fixtures/runpod/balance.json           |   4 +
+ tests/fixtures/runpod/billing_pod.json       |  41 ++
+ tests/fixtures/runpod/billing_volume.json    |  23 ++
+ tests/fixtures/runpod/catalog_gpus.json      |  55 +++
+ tests/fixtures/runpod/error_400.json         |   5 +
+ tests/fixtures/runpod/pod_created.json       |  48 +++
+ tests/fixtures/runpod/pod_running.json       |  48 +++
+ tests/fixtures/runpod/pods_page1.json        | 104 +++++
+ tests/fixtures/runpod/pods_page2.json        |  56 +++
+ tests/fixtures/runpod/queued_pod.json        |  18 +
+ tests/fixtures/runpod/volumes.json           |  22 ++
+ 21 files changed, 1661 insertions(+), 4 deletions(-)

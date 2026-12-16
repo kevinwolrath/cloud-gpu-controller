@@ -1,12 +1,13 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-16T10:40:00Z",
+  "updated_at": "2026-12-16T11:20:00Z",
   "completed_issues": [
     1,
     2,
-    3
+    3,
+    4
   ],
-  "current_issue": 4,
+  "current_issue": 5,
   "next_task": "NEXT_TASK.md",
   "stop_before_issue": 7,
   "test_command": "python -m pytest -q",
@@ -18,9 +19,9 @@
     "checkpoints/CURRENT.json"
   ],
   "last_verified": {
-    "issue": 3,
-    "commit": "d6d3cd1",
-    "evidence": "evidence/issue-3/README.md"
+    "issue": 4,
+    "commit": "0430699",
+    "evidence": "evidence/issue-4/README.md"
   },
   "notes": [
     "Live mode is disabled by default; it needs admin config + policy + CGC_ALLOW_LIVE=1 (providers/factory.py).",
