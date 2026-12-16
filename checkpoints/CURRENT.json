@@ -1,13 +1,14 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-16T11:20:00Z",
+  "updated_at": "2026-12-16T13:30:00Z",
   "completed_issues": [
     1,
     2,
     3,
-    4
+    4,
+    5
   ],
-  "current_issue": 5,
+  "current_issue": 6,
   "next_task": "NEXT_TASK.md",
   "stop_before_issue": 7,
   "test_command": "python -m pytest -q",
@@ -19,12 +20,13 @@
     "checkpoints/CURRENT.json"
   ],
   "last_verified": {
-    "issue": 4,
-    "commit": "0430699",
-    "evidence": "evidence/issue-4/README.md"
+    "issue": 5,
+    "commit": "b87f43e",
+    "evidence": "evidence/issue-5/README.md"
   },
   "notes": [
     "Live mode is disabled by default; it needs admin config + policy + CGC_ALLOW_LIVE=1 (providers/factory.py).",
+    "Supervisor: cgc supervisor run (restricted credential, durable 'supervisor' lease); emergency stop lives in settings key 'emergency_stop' (emergency.py).",
     "Stop before issue #7: live spend needs explicit owner approval."
   ]
 }

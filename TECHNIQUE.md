@@ -26,3 +26,6 @@ How work on this repository is done, so results stay comparable across agents.
 - Pure rules (policy, estimate, ledger maths) stay free of I/O, so they can be tested directly.
 - Fault injection uses explicit hooks (`faults.py`), never monkeypatching of core code.
 - Tests run offline: `tests/conftest.py` blocks every non-loopback connection.
+- The supervisor never creates. Its provider has role `supervisor`. Any new provider must refuse creates for that role.
+- A process that acts on shared state while holding a lease re-checks the lease before each unit of work (`Supervisor._leader`).
+- Cleanup only touches names with this installation's prefix (`cgc-<install_id>-`). Removal is confirmed by reading the resource back, never by trusting the delete response.

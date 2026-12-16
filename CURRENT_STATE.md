@@ -8,8 +8,8 @@ Updated at the end of every issue. See [checkpoints/CURRENT.json](checkpoints/CU
 | #2 | Budget ledger and policy enforcement | **done** | [evidence/issue-2](evidence/issue-2/README.md) |
 | #3 | Offline simulator and durable job lifecycle | **done** | [evidence/issue-3](evidence/issue-3/README.md) |
 | #4 | RunPod adapter and capability assessment | **done** | [evidence/issue-4](evidence/issue-4/README.md) |
-| #5 | Independent supervisor and emergency stop | in progress | — |
-| #6 | Container workloads, artifacts and checkpoints | not started | — |
+| #5 | Independent supervisor and emergency stop | **done** | [evidence/issue-5](evidence/issue-5/README.md) |
+| #6 | Container workloads, artifacts and checkpoints | in progress | — |
 | #7 | Controlled live benchmark and safety gate | **blocked: needs owner approval** | — |
 | #8 | Project integration, dashboard and public release | not started | — |
 
@@ -21,6 +21,7 @@ Updated at the end of every issue. See [checkpoints/CURRENT.json](checkpoints/CU
 - `jobs.py`, `scheduler.py`, `lifecycle.py`, `faults.py`: the durable lifecycle, see [docs/lifecycle.md](docs/lifecycle.md).
 - `providers/runpod.py`: the RunPod v2 adapter, see [docs/providers/runpod.md](docs/providers/runpod.md).
 - `providers/simulator.py`: the explicit offline provider. `providers/factory.py`: provider selection and live-mode gate.
-- CLI `cgc`: validate, secrets scan, estimate, submit, status, logs, cancel, budget, serve, admin ...
+- `supervisor.py`, `leases.py`, `emergency.py`: the independent supervisor (restricted credential, durable lease, orphan sweep) and the emergency stop. See [docs/operations.md](docs/operations.md).
+- CLI `cgc`: validate, secrets scan, estimate, submit, status, logs, cancel, budget, serve, admin ... (including emergency-stop, emergency-clear and alerts), supervisor run/status/emergency-stop/emergency-clear
 
 Frozen-test amendments (test-code defects only, assertions unchanged) are logged in [tests/acceptance/AMENDMENTS.md](tests/acceptance/AMENDMENTS.md).

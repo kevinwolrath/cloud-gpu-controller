@@ -1,0 +1,20 @@
+ deploy/systemd/cgc-controller.service           |  23 +
+ deploy/systemd/cgc-supervisor.service           |  29 ++
+ docs/operations.md                              | 107 ++++
+ src/cloud_gpu_controller/app.py                 |  18 +-
+ src/cloud_gpu_controller/budget.py              |   4 +
+ src/cloud_gpu_controller/cli.py                 |  88 ++++
+ src/cloud_gpu_controller/db.py                  |  23 +-
+ src/cloud_gpu_controller/emergency.py           |  42 ++
+ src/cloud_gpu_controller/jobs.py                |   5 +
+ src/cloud_gpu_controller/leases.py              |  71 +++
+ src/cloud_gpu_controller/migrations.py          |  25 +
+ src/cloud_gpu_controller/providers/factory.py   |   3 +-
+ src/cloud_gpu_controller/providers/simulator.py |  20 +-
+ src/cloud_gpu_controller/routes.py              |  39 ++
+ src/cloud_gpu_controller/scheduler.py           | 102 +++-
+ src/cloud_gpu_controller/supervisor.py          | 386 ++++++++++++++
+ tests/acceptance/FROZEN.json                    |   1 +
+ tests/acceptance/test_issue5_supervisor.py      | 664 ++++++++++++++++++++++++
+ tests/unit/test_supervisor_units.py             | 155 ++++++
+ 19 files changed, 1785 insertions(+), 20 deletions(-)
