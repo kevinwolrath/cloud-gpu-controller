@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "limits": {
+    "max_hourly_rate_usd": "0.75",
+    "max_runtime_minutes": 15,
+    "max_gpus_per_job": 1,
+    "max_concurrent_gpus": 1
+  },
+  "budgets": {
+    "global_usd": "1.00",
+    "projects": {"examples": "1.00"}
+  },
+  "pricing": {
+    "max_price_age_seconds": 900,
+    "max_storage_rate_age_seconds": 7776000
+  },
+  "overhead": {
+    "provisioning_minutes": 8,
+    "teardown_minutes": 5,
+    "container_start_minutes": 7,
+    "model_download_mbps": 100,
+    "transfer_mbps": 10,
+    "default_output_mb": 1,
+    "safety_margin_percent": 20
+  },
+  "storage": {
+    "allow_persistent_storage": false,
+    "allow_persistent_model_cache": false
+  },
+  "live_mode_enabled": false
+}

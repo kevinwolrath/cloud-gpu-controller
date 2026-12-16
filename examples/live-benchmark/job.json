@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "name": "cuda-matmul-benchmark",
+  "project": "examples",
+  "image": "pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime@sha256:c8268a92a69bd500f8be0e665b2630ee006dadaf7bfbc24249141b15ff622755",
+  "command": [
+    "python3",
+    "../inputs/cuda_matmul_benchmark.py",
+    "--n",
+    "4096"
+  ],
+  "resources": {
+    "gpu_type": "NVIDIA RTX A4000",
+    "gpu_count": 1,
+    "container_disk_gb": 20,
+    "temp_volume_gb": 0
+  },
+  "limits": {
+    "max_runtime_minutes": 10,
+    "max_total_usd": "1.00",
+    "max_hourly_rate_usd": "0.75",
+    "startup_timeout_minutes": 10,
+    "max_output_mb": 1
+  },
+  "inputs": [
+    {
+      "path": "cuda_matmul_benchmark.py",
+      "sha256": "448cba0d4f9dac77c5a236315aa4ff6c444f54e1d97502206484c5c6f74712de",
+      "size_bytes": 3637
+    }
+  ],
+  "outputs": [
+    {
+      "path": "result.json",
+      "required": true
+    }
+  ],
+  "checkpoints": null,
+  "model_cache": {
+    "download_gb": "0",
+    "persistent": false
+  },
+  "storage": {
+    "persistent": false
+  },
+  "env": {}
+}

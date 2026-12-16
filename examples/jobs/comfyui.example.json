@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "name": "comfyui-workflow",
+  "project": "examples",
+  "image": "ghcr.io/your-org/comfyui@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "command": [
+    "python3",
+    "../inputs/runner/comfyui_run.py",
+    "--workflow",
+    "workflow.json"
+  ],
+  "resources": {
+    "gpu_type": "NVIDIA RTX A4000",
+    "gpu_count": 1,
+    "container_disk_gb": 30,
+    "temp_volume_gb": 0
+  },
+  "limits": {
+    "max_runtime_minutes": 30,
+    "max_total_usd": "1.00",
+    "max_hourly_rate_usd": "0.75",
+    "startup_timeout_minutes": 15,
+    "max_output_mb": 200
+  },
+  "inputs": [
+    {
+      "path": "runner/comfyui_run.py",
+      "sha256": "0001b513cb36e2f19e1ffde1160ebf29277899eeebd9c9138333f0095a88a198",
+      "size_bytes": 5333
+    },
+    {
+      "path": "workflow.json",
+      "sha256": "4fdf23e3ee28a33d69d7873908866eebbb92c17b72e3cea8df498190206d2650",
+      "size_bytes": 831
+    }
+  ],
+  "outputs": [
+    {
+      "path": "images/out_00001_.png",
+      "required": true
+    },
+    {
+      "path": "comfyui-result.json",
+      "required": true
+    }
+  ],
+  "checkpoints": null,
+  "model_cache": {
+    "download_gb": "0",
+    "persistent": false
+  },
+  "storage": {
+    "persistent": false
+  },
+  "env": {
+    "COMFYUI_PYTHON": "python3",
+    "COMFYUI_MAIN": "/ComfyUI/main.py"
+  }
+}
