@@ -1,10 +1,24 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-16T00:00:00Z",
-  "completed_issues": [],
-  "current_issue": 1,
+  "updated_at": "2026-12-16T09:45:00Z",
+  "completed_issues": [
+    1
+  ],
+  "current_issue": 2,
   "next_task": "NEXT_TASK.md",
   "stop_before_issue": 7,
   "test_command": "python -m pytest -q",
-  "handover_files": ["AGENTS.md", "CURRENT_STATE.md", "TECHNIQUE.md", "NEXT_TASK.md", "checkpoints/CURRENT.json"]
+  "handover_files": [
+    "AGENTS.md",
+    "CURRENT_STATE.md",
+    "TECHNIQUE.md",
+    "NEXT_TASK.md",
+    "checkpoints/CURRENT.json"
+  ],
+  "last_verified": {
+    "issue": 1,
+    "commit": "70eb366",
+    "ci_run": "https://github.com/kevinwolrath/cloud-gpu-controller/actions/runs/49764289638",
+    "evidence": "evidence/issue-1/README.md"
+  }
 }

@@ -1,0 +1,66 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-8.4.2, pluggy-1.7.0
+rootdir: /tmp/claude-0/s/322473222205/scratchpad/wt1
+configfile: pyproject.toml
+testpaths: tests
+collected 51 items
+
+tests/acceptance/test_issue1_foundation.py ............................. [ 56%]
+.....................                                                    [ 98%]
+tests/test_frozen_acceptance.py .                                        [100%]
+
+==================================== PASSES ====================================
+- generated xml file: /tmp/claude-0/s/322473222205/scratchpad/wt1/evidence/issue-1/junit.xml -
+=========================== short test summary info ============================
+PASSED tests/acceptance/test_issue1_foundation.py::test_req01_cli_help_runs_as_module
+PASSED tests/acceptance/test_issue1_foundation.py::test_req01_console_script_installed_and_runs
+PASSED tests/acceptance/test_issue1_foundation.py::test_req01_ci_covers_windows_and_linux_clean_install
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_valid_example_round_trips
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_unknown_fields_rejected[top]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_unknown_fields_rejected[resources]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_unknown_fields_rejected[limits]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_unknown_fields_rejected[outputs]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_invalid_paths_rejected[../escape]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_invalid_paths_rejected[a/../../b]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_invalid_paths_rejected[/etc/passwd]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_invalid_paths_rejected[C:\\Windows\\x]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_invalid_paths_rejected[C:/x]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_invalid_paths_rejected[a\\b]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_invalid_paths_rejected[]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_invalid_paths_rejected[.]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_invalid_paths_rejected[a/./b]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_invalid_paths_rejected[a\x00b]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_invalid_paths_rejected[~/.ssh/id_rsa]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_invalid_paths_rejected[a//b]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_invalid_paths_rejected[trailing/]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_invalid_paths_rejected[..]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_invalid_paths_rejected[//server/share]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_nonpositive_limits_rejected[limits-max_runtime_minutes-0]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_nonpositive_limits_rejected[limits-max_runtime_minutes--5]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_nonpositive_limits_rejected[limits-max_total_usd-0]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_nonpositive_limits_rejected[limits-max_total_usd--1.00]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_nonpositive_limits_rejected[limits-max_hourly_rate_usd-0.00]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_nonpositive_limits_rejected[resources-gpu_count-0]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_nonpositive_limits_rejected[resources-container_disk_gb-0]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_nonpositive_limits_rejected[resources-container_disk_gb--1]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_unsupported_versions_rejected[0]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_unsupported_versions_rejected[2]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_unsupported_versions_rejected[99]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_unsupported_versions_rejected[1]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_unsupported_versions_rejected[1.5]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_unsupported_versions_rejected[None]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req02_cli_validate_accepts_and_rejects
+PASSED tests/acceptance/test_issue1_foundation.py::test_req03_handover_files_exist_and_links_resolve
+PASSED tests/acceptance/test_issue1_foundation.py::test_req03_checkpoint_is_machine_readable
+PASSED tests/acceptance/test_issue1_foundation.py::test_req03_tests_run_offline
+PASSED tests/acceptance/test_issue1_foundation.py::test_req03_ci_workflow_is_offline_and_unprivileged
+PASSED tests/acceptance/test_issue1_foundation.py::test_req04_scanner_rejects_realistic_credentials[aws]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req04_scanner_rejects_realistic_credentials[generic]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req04_scanner_rejects_realistic_credentials[github]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req04_scanner_rejects_realistic_credentials[private_key]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req04_scanner_rejects_realistic_credentials[runpod]
+PASSED tests/acceptance/test_issue1_foundation.py::test_req04_scanner_accepts_placeholders
+PASSED tests/acceptance/test_issue1_foundation.py::test_req04_cli_scan_fails_on_secret_and_passes_clean
+PASSED tests/acceptance/test_issue1_foundation.py::test_req04_repository_contains_no_secrets
+PASSED tests/test_frozen_acceptance.py::test_frozen_acceptance_files_unchanged
+============================== 51 passed in 1.16s ==============================

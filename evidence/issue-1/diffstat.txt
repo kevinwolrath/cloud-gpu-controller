@@ -1,0 +1,35 @@
+ .gitattributes                                 |   2 +
+ .github/workflows/ci.yml                       |  44 ++++
+ .gitignore                                     |  19 ++
+ AGENTS.md                                      |  32 +++
+ CURRENT_STATE.md                               |  14 ++
+ LICENSE                                        |  21 ++
+ NEXT_TASK.md                                   |   5 +
+ README.md                                      |  52 ++++-
+ SECURITY.md                                    |  29 +++
+ TECHNIQUE.md                                   |  28 +++
+ checkpoints/CURRENT.json                       |  10 +
+ docs/architecture.md                           |  55 +++++
+ docs/job-spec.md                               |  27 +++
+ docs/threat-model.md                           |  54 +++++
+ examples/job.example.json                      |  32 +++
+ pyproject.toml                                 |  48 +++++
+ scripts/evidence.py                            |  95 +++++++++
+ scripts/freeze_acceptance.py                   |  43 ++++
+ src/cloud_gpu_controller/__init__.py           |   3 +
+ src/cloud_gpu_controller/__main__.py           |   4 +
+ src/cloud_gpu_controller/cli.py                |  86 ++++++++
+ src/cloud_gpu_controller/db.py                 |  91 +++++++++
+ src/cloud_gpu_controller/lifecycle.py          |  61 ++++++
+ src/cloud_gpu_controller/migrations.py         |  23 +++
+ src/cloud_gpu_controller/money.py              |  57 ++++++
+ src/cloud_gpu_controller/providers/__init__.py |   1 +
+ src/cloud_gpu_controller/providers/base.py     | 167 +++++++++++++++
+ src/cloud_gpu_controller/schema.py             | 211 +++++++++++++++++++
+ src/cloud_gpu_controller/secretscan.py         |  92 +++++++++
+ tests/acceptance/FROZEN.json                   |   4 +
+ tests/acceptance/__init__.py                   |   0
+ tests/acceptance/test_issue1_foundation.py     | 270 +++++++++++++++++++++++++
+ tests/conftest.py                              |  67 ++++++
+ tests/test_frozen_acceptance.py                |  17 ++
+ 34 files changed, 1763 insertions(+), 1 deletion(-)

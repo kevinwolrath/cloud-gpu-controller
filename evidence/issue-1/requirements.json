@@ -1,0 +1,104 @@
+{
+  "issue": 1,
+  "generated_at": "2026-12-16T09:31:22Z",
+  "commit_tested": "70eb366ca0c3792a9417661a6f54a3067ab85d8e",
+  "python": "3.12.3",
+  "platform": "Linux-6.18.44-fc-v2641-x86_64-with-glibc2.39",
+  "pytest_exit_code": 0,
+  "pytest_summary": "============================== 51 passed in 1.16s ==============================",
+  "requirements": {
+    "REQ-01": [
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req01_cli_help_runs_as_module",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req01_console_script_installed_and_runs",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req01_ci_covers_windows_and_linux_clean_install",
+        "status": "PASSED",
+        "cases": "1"
+      }
+    ],
+    "REQ-02": [
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req02_valid_example_round_trips",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req02_unknown_fields_rejected",
+        "status": "PASSED",
+        "cases": "4"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req02_invalid_paths_rejected",
+        "status": "PASSED",
+        "cases": "15"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req02_nonpositive_limits_rejected",
+        "status": "PASSED",
+        "cases": "8"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req02_unsupported_versions_rejected",
+        "status": "PASSED",
+        "cases": "6"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req02_cli_validate_accepts_and_rejects",
+        "status": "PASSED",
+        "cases": "1"
+      }
+    ],
+    "REQ-03": [
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req03_handover_files_exist_and_links_resolve",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req03_checkpoint_is_machine_readable",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req03_tests_run_offline",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req03_ci_workflow_is_offline_and_unprivileged",
+        "status": "PASSED",
+        "cases": "1"
+      }
+    ],
+    "REQ-04": [
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req04_scanner_rejects_realistic_credentials",
+        "status": "PASSED",
+        "cases": "5"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req04_scanner_accepts_placeholders",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req04_cli_scan_fails_on_secret_and_passes_clean",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req04_repository_contains_no_secrets",
+        "status": "PASSED",
+        "cases": "1"
+      }
+    ]
+  }
+}

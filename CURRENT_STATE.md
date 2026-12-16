@@ -4,8 +4,8 @@ Updated at the end of every issue. See [checkpoints/CURRENT.json](checkpoints/CU
 
 | Issue | Title | Status | Evidence |
 |---|---|---|---|
-| #1 | Foundation: repository, architecture and job contract | in progress | — |
-| #2 | Budget ledger and policy enforcement | not started | — |
+| #1 | Foundation: repository, architecture and job contract | **done** | [evidence/issue-1](evidence/issue-1/README.md) |
+| #2 | Budget ledger and policy enforcement | in progress (tests frozen) | — |
 | #3 | Offline simulator and durable job lifecycle | not started | — |
 | #4 | RunPod adapter and capability assessment | not started | — |
 | #5 | Independent supervisor and emergency stop | not started | — |
