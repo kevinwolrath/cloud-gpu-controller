@@ -27,3 +27,13 @@ Owner actions needed before #7: written approval; the RunPod keys, channel secre
 watchdog token, placed by the owner; a watchdog host; confirmation that auto-pay is off.
 
 Issue #8 depends on #7.
+
+## Known flaky test
+
+`tests/acceptance/test_issue9_runpod_remote.py::test_req42_restored_controller_finishes_and_settles_the_job`
+failed once on the Windows CI runner (run 49927056650, commit 43decfb): the outcome was
+`failed` when `succeeded` was expected. It passed when the failed job was re-run, and it passed on Windows for the
+previous commit. It passes on Linux every time (6/6 locally). The likely cause is timing on
+a slow runner: the test's offline RunPod fixture combines a manual clock with the pod agent's
+real-time backstops, so a slow iteration can exhaust the two output-download attempts. This is not confirmed.
+If it recurs, investigate the downloader's retry path. Do not edit the frozen test.
