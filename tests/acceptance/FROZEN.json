@@ -2,7 +2,7 @@
   "tests/acceptance/test_issue1_foundation.py": "d4345432b2898215a6bc40cdfc7d4507f1ef5a90ee1f006c2a2bc4e945728381",
   "tests/acceptance/test_issue2_budget.py": "5fb5871b0eeb6892c634cb0f54058f3d73488e7987fbe86e1ea7baf5e13158a3",
   "tests/acceptance/test_issue3_lifecycle.py": "689ea144639cd4bf376947c7c89818eb7098867c4398e6d8a702be1e90cc2a64",
-  "tests/acceptance/test_issue4_runpod.py": "ae16ae5cd706dcdbbb1ccc1d0f68035d9760127245bfc17b05abaf296e43321d",
+  "tests/acceptance/test_issue4_runpod.py": "b73708ee5d74df9172db89bfa5d3e2cb32bcbad85cd8b16c06d7777cb731b253",
   "tests/conftest.py": "bd363831a20d0befa617c31634134e7848b26df0585ffe5db9a2faeb83a1362c",
   "tests/fixtures/runpod/balance.json": "1d11a5b74989783721befd4a41ae0acbd23468a73b6e160b6c081eedabe2b2c3",
   "tests/fixtures/runpod/billing_pod.json": "57fdcd6d6490b20526067d5a502142b67f7696f3b67e47bf98327244d5c3cba9",

@@ -117,8 +117,12 @@ def test_req14_pricing_flows_into_fail_closed_price_book() -> None:
     assert offer.hourly_rate_micros == 270_000
     with pytest.raises(PricingError):
         book.quote("NVIDIA H200", 1, NOW, policy)
+    from cloud_gpu_controller.providers.runpod import RunPodProvider
+
+    no_rates = RunPodProvider(api_key=KEY, transport=Transport(), install_id=INSTALL, clock=lambda: NOW,
+                              storage_rates=None)
     with pytest.raises(PricingError):
-        provider(Transport(), storage_rates=None).storage_rates()
+        no_rates.storage_rates()
 
 
 @pytest.mark.req("REQ-14")
