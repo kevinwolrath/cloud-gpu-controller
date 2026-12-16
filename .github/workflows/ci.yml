@@ -24,8 +24,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Clean install
-        run: python -m pip install -e ".[dev]"
+      - name: Clean install into a fresh virtual environment
+        shell: bash
+        run: |
+          python -m venv .venv
+          if [ -d .venv/Scripts ]; then BIN=.venv/Scripts; else BIN=.venv/bin; fi
+          "$BIN/python" -m pip install -e ".[dev]"
+          echo "$GITHUB_WORKSPACE/$BIN" >> "$GITHUB_PATH"
       - name: CLI help
         run: cgc --help
       - name: Pre-pull pinned test image (Linux only; tests themselves run offline)
