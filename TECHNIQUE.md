@@ -29,3 +29,6 @@ How work on this repository is done, so results stay comparable across agents.
 - The supervisor never creates. Its provider has role `supervisor`. Any new provider must refuse creates for that role.
 - A process that acts on shared state while holding a lease re-checks the lease before each unit of work (`Supervisor._leader`).
 - Cleanup only touches names with this installation's prefix (`cgc-<install_id>-`). Removal is confirmed by reading the resource back, never by trusting the delete response.
+- Anything a workload produced is untrusted: scan outputs without following symlinks (`paths.scan_tree`), copy only declared paths, and verify size and sha256 before publishing.
+- Every loop that moves data checks the job deadline before each unit of work.
+- Container tests must run on Linux CI (`require_docker` fails there instead of skipping).

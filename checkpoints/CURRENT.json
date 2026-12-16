@@ -1,14 +1,15 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-16T13:30:00Z",
+  "updated_at": "2026-12-16T15:30:00Z",
   "completed_issues": [
     1,
     2,
     3,
     4,
-    5
+    5,
+    6
   ],
-  "current_issue": 6,
+  "current_issue": null,
   "next_task": "NEXT_TASK.md",
   "stop_before_issue": 7,
   "test_command": "python -m pytest -q",
@@ -20,13 +21,16 @@
     "checkpoints/CURRENT.json"
   ],
   "last_verified": {
-    "issue": 5,
-    "commit": "b87f43e",
-    "evidence": "evidence/issue-5/README.md"
+    "issue": 6,
+    "commit": "2e9f6a9",
+    "evidence": "evidence/issue-6/README.md"
   },
   "notes": [
     "Live mode is disabled by default; it needs admin config + policy + CGC_ALLOW_LIVE=1 (providers/factory.py).",
     "Supervisor: cgc supervisor run (restricted credential, durable 'supervisor' lease); emergency stop lives in settings key 'emergency_stop' (emergency.py).",
+    "Container runtime: provider.simulator.runtime='docker' (runtime.py); transfers in transfer.py with durable offsets (transfers table).",
     "Stop before issue #7: live spend needs explicit owner approval."
-  ]
+  ],
+  "blocked_issue": 7,
+  "blocked_reason": "Live spending needs explicit written approval from the repository owner."
 }

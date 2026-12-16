@@ -28,6 +28,29 @@ The job contract is documented in [docs/job-spec.md](docs/job-spec.md). It is st
 unknown fields, unsafe paths, non-positive limits and unsupported schema versions are
 rejected.
 
+## Run a job (simulator)
+
+An administrator starts the controller and the supervisor on the server host:
+
+```bash
+cgc admin init --config admin-config.json          # prints an admin token once
+cgc admin token-create --config admin-config.json --name agent --project examples
+cgc serve --config admin-config.json
+cgc supervisor run --config admin-config.json      # separate process; see docs/operations.md
+```
+
+The agent uses only its token:
+
+```bash
+export CGC_SERVER=http://127.0.0.1:8765 CGC_TOKEN=<agent token>
+cgc estimate examples/job.example.json
+cgc submit examples/job.example.json --inputs ./job-inputs
+cgc status <job_id>
+cgc fetch <job_id> --dest ./results                # verified outputs and checkpoints
+```
+
+Copy `examples/admin-config.example.json` and `examples/policy.example.json` to start. Keep both out of the repository.
+
 ## Develop
 
 ```bash
@@ -43,6 +66,10 @@ in `tests/acceptance/` and are frozen by hash in `tests/acceptance/FROZEN.json`.
 
 - [Architecture and trust domains](docs/architecture.md)
 - [Threat model](docs/threat-model.md)
+- [Job lifecycle](docs/lifecycle.md)
+- [Job specification, workload environment and artifacts](docs/job-spec.md)
+- [Operations: supervisor, emergency stop, outages](docs/operations.md)
+- [RunPod capability assessment](docs/providers/runpod.md)
 - [Security policy](SECURITY.md)
 - [Agent handover](AGENTS.md)
 

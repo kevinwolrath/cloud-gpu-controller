@@ -70,7 +70,7 @@ Rates older than `pricing.max_storage_rate_age_seconds` make estimates fail clos
 | Reading auto-pay state | Not supported | Needs administrator confirmation (#7). |
 | Storage prices | Not in the API | Administrator-maintained file with staleness check. |
 | Billing finality | No explicit "final" flag | A statement is treated as final only once the pod is gone *and* `billing_settle_seconds` (default 3600) have passed since termination. No records at all is never treated as a zero cost. |
-| File transfer and workload start | **Not provided by the pod API** | The adapter raises `UnsupportedCapabilityError`, and a job on RunPod fails safely (terminate, report missing outputs) until the workload channel from #6 is available. |
+| File transfer and workload start | **Not provided by the pod API** | `supports_workload_channel = False`: jobs are refused at submission, before anything is reserved or created. If a job ever reaches RUNNING without a channel, the scheduler fails it after 10 minutes instead of running to the deadline. A data channel for pods (for example a per-job transfer agent behind RunPod's HTTP proxy) is a prerequisite for #7. |
 | Rate limits | Per-user `minute`/`hour`/`day` windows, `429` with `Retry-After` | Reads retry with capped backoff. Creates are never retried. |
 
 ## Live mode

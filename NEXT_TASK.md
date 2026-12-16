@@ -1,16 +1,15 @@
 # Next task
 
-Implement issue #6 (Container workloads, artifacts and checkpoints), including the storage
-requirements REQ-33 to REQ-36 from the issue comment. Freeze the acceptance tests first.
+**Stopped at the agreed boundary: issues #1 to #6 are complete. Do not start issue #7.**
 
-Starting points:
-- `providers/factory.py` already imports `cloud_gpu_controller.runtime.DockerRuntime` when
-  `provider.simulator.runtime` is `"docker"`. That module does not exist yet.
-- The simulator calls `runtime(workspace, spec, image) -> (exit_code, log)`; the workspace
-  holds `inputs/` and `outputs/`.
-- The scheduler's `collect()`/`_download()` read whole outputs in chunks and verify hashes.
-  REQ-22 needs resumable, bounded transfers (`.part` files with offsets) and path-traversal
-  rejection. REQ-23 needs collection bounded by the deadline.
-- Docker is available locally (start `dockerd` if needed). CI pre-pulls the pinned busybox digest on Linux.
+Issue #7 (controlled live benchmark and safety gate) spends real money. It may begin
+only after the repository owner explicitly approves live spending in writing. Until
+then, live mode stays disabled (admin config, policy and `CGC_ALLOW_LIVE` are all off).
 
-**Stop boundary:** do not start issue #7. It needs explicit owner approval for live spending.
+What #7 will need first, once it is approved:
+- a data channel for RunPod pods (see "Known limitations" in CURRENT_STATE.md);
+- a scoped RunPod key for the supervisor, separate from the controller key;
+- confirmation of RunPod billing finality (`billing_settle_seconds`) against real records;
+- the owner's spend cap for the benchmark, set in the policy.
+
+Issue #8 depends on #7.

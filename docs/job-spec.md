@@ -25,3 +25,31 @@ example is [examples/job.example.json](../examples/job.example.json).
 
 Paths are relative POSIX paths. A path is rejected if it is absolute, starts with `~`,
 or contains a drive letter, a backslash, a NUL byte, or an empty, `.` or `..` segment.
+
+## Workload environment (container runtime)
+
+With `provider.simulator.runtime: "docker"`, the job runs locally in a container ([runtime.py](../src/cloud_gpu_controller/runtime.py)):
+
+| Item | Value |
+|---|---|
+| Image | must already be present; it is never pulled (`--pull never`) |
+| Network | none (`--network none`) |
+| Root filesystem | read-only |
+| Privileges | all capabilities dropped, `no-new-privileges`, user `65534:65534` |
+| Limits | memory, CPU, PIDs and a wall-clock timeout (`docker_*` settings in the admin config) |
+| Environment | exactly `env` from the spec, nothing from the controller |
+| `/job/inputs` | the declared inputs, read-only |
+| `/job/outputs` | where the workload writes `outputs[].path` and the `checkpoints.path` directory |
+| `/tmp` | a small tmpfs |
+
+## Artifacts and transfers
+
+- **Inputs.** Only declared inputs can be staged (`PUT /v1/jobs/{id}/inputs?path=`, or `cgc submit --inputs DIR`). Each is checked against its `sha256` and `size_bytes`.
+- **Outputs and checkpoints** are copied by [transfer.py](../src/cloud_gpu_controller/transfer.py):
+  - in chunks of `transfer.chunk_bytes` into a `.part` file, with the offset stored in the database, so an interruption or a controller restart resumes where it stopped;
+  - limits are checked before reading: `max_output_bytes` per file, `max_total_output_bytes` per job, `max_files`;
+  - a file is published only after its size and sha256 match the workload's manifest. A mismatch is retried up to `max_attempts` in total, then the output is reported missing;
+  - files the spec does not declare are never copied, and symlinks in the workload's output directory are ignored.
+- **Deadline.** Every chunk checks the job deadline first. At the deadline the job is terminated regardless, missing outputs are listed, and partial files are deleted.
+- **Checkpoints.** Files under `checkpoints.path` are fetched every `interval_minutes` while the job runs, and once more before normal termination.
+- **Manifest.** `artifacts/<job>/manifest.json`, also served by `GET /v1/jobs/{id}/manifest`, lists the inputs, verified outputs and checkpoints (path, sha256, size), the missing outputs, and the model-cache cost share of the estimate. `cgc fetch <job> --dest DIR` downloads the verified files and checks every hash again.

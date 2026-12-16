@@ -1,0 +1,23 @@
+ src/cloud_gpu_controller/app.py                 |  11 +-
+ src/cloud_gpu_controller/budget.py              |   4 +-
+ src/cloud_gpu_controller/cli.py                 |  31 ++
+ src/cloud_gpu_controller/client.py              |  19 +
+ src/cloud_gpu_controller/config.py              |  14 +
+ src/cloud_gpu_controller/estimate.py            |   7 +
+ src/cloud_gpu_controller/jobs.py                |  38 +-
+ src/cloud_gpu_controller/migrations.py          |  21 +
+ src/cloud_gpu_controller/paths.py               |  37 ++
+ src/cloud_gpu_controller/providers/base.py      |   7 +
+ src/cloud_gpu_controller/providers/factory.py   |   4 +-
+ src/cloud_gpu_controller/providers/runpod.py    |   1 +
+ src/cloud_gpu_controller/providers/simulator.py |  83 +++-
+ src/cloud_gpu_controller/routes.py              |  42 +-
+ src/cloud_gpu_controller/runtime.py             | 137 ++++++
+ src/cloud_gpu_controller/scheduler.py           | 133 ++++--
+ src/cloud_gpu_controller/service.py             |   5 +-
+ src/cloud_gpu_controller/supervisor.py          |   2 +-
+ src/cloud_gpu_controller/transfer.py            | 189 +++++++++
+ tests/acceptance/FROZEN.json                    |   1 +
+ tests/acceptance/test_issue6_artifacts.py       | 542 ++++++++++++++++++++++++
+ tests/unit/test_transfer.py                     | 152 +++++++
+ 22 files changed, 1415 insertions(+), 65 deletions(-)
