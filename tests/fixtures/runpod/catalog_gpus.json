@@ -1,0 +1,55 @@
+{
+  "gpus": [
+    {
+      "id": "NVIDIA RTX A4000",
+      "name": "RTX A4000",
+      "pool": "AMPERE_16",
+      "manufacturer": "NVIDIA",
+      "memory": 16,
+      "secure": true,
+      "community": true,
+      "price": {
+        "secure": 0.27,
+        "community": 0.17
+      },
+      "maxCount": {
+        "secure": 4,
+        "community": 2
+      }
+    },
+    {
+      "id": "NVIDIA GeForce RTX 4090",
+      "name": "RTX 4090",
+      "pool": "ADA_24",
+      "manufacturer": "NVIDIA",
+      "memory": 24,
+      "secure": true,
+      "community": true,
+      "price": {
+        "secure": 0.69,
+        "community": 0.34
+      },
+      "maxCount": {
+        "secure": 8,
+        "community": 4
+      }
+    },
+    {
+      "id": "NVIDIA H200",
+      "name": "H200",
+      "pool": null,
+      "manufacturer": "NVIDIA",
+      "memory": 141,
+      "secure": true,
+      "community": false,
+      "price": {
+        "secure": 0.0,
+        "community": 0.0
+      },
+      "maxCount": {
+        "secure": 8,
+        "community": 0
+      }
+    }
+  ]
+}

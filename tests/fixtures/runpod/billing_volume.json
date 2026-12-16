@@ -1,0 +1,23 @@
+{
+  "records": [
+    {
+      "startTime": "2027-01-15T08:00:00Z",
+      "endTime": "2027-01-15T09:00:00Z",
+      "networkVolumeId": "vol_cgc001",
+      "timeBilledMs": 3600000,
+      "diskSpaceBilledGb": 20,
+      "totalAmount": 0.0019,
+      "standardAmount": 0.0019,
+      "highPerformanceAmount": 0.0
+    }
+  ],
+  "metadata": {
+    "recordCount": 1,
+    "uniqueNetworkVolumeCount": 1,
+    "totals": {
+      "totalAmount": 0.0019,
+      "standardAmount": 0.0019,
+      "highPerformanceAmount": 0.0
+    }
+  }
+}

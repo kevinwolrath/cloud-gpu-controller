@@ -1,0 +1,18 @@
+{
+  "id": "qp_001",
+  "status": "QUEUED",
+  "podId": null,
+  "failureReason": null,
+  "name": "cgc-test01ab-jabc-i",
+  "image": "busybox",
+  "templateId": null,
+  "gpu": {
+    "id": "NVIDIA RTX A4000",
+    "count": 1
+  },
+  "cloud": "SECURE",
+  "dataCenterIds": [],
+  "queue": {},
+  "createdAt": "2027-01-15T08:00:00Z",
+  "resolvedAt": null
+}

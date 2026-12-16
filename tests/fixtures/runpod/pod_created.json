@@ -1,0 +1,48 @@
+{
+  "id": "pod_new001",
+  "name": "cgc-test01ab-jabc-i",
+  "status": "PROVISIONING",
+  "actions": [
+    "stop",
+    "terminate"
+  ],
+  "image": "busybox@sha256:7777777777777777777777777777777777777777777777777777777777777777",
+  "args": "",
+  "entrypoint": [],
+  "cmd": [
+    "sh",
+    "-c",
+    "true"
+  ],
+  "disk": 10,
+  "mounts": {},
+  "ports": [],
+  "env": {
+    "DEMO_MODE": "1"
+  },
+  "registry": null,
+  "gpu": {
+    "id": "NVIDIA RTX A4000",
+    "count": 1,
+    "vcpuCount": 4,
+    "memory": 16
+  },
+  "cloud": "SECURE",
+  "dataCenterId": "EU-RO-1",
+  "cudaVersion": "12.8",
+  "ssh": {
+    "proxy": null,
+    "direct": null
+  },
+  "template": null,
+  "cost": 0.27,
+  "locked": false,
+  "runtime": null,
+  "createdAt": "2027-01-15T08:00:00Z",
+  "startedAt": null,
+  "globalNetworking": false,
+  "stopAt": "2027-01-15T09:00:00Z",
+  "restarts": {
+    "policy": "never"
+  }
+}

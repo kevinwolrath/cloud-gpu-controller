@@ -1,0 +1,6 @@
+{
+  "container_disk_usd_per_gb_month": "0.10",
+  "volume_usd_per_gb_month": "0.07",
+  "as_of": 1797724800,
+  "source": "https://docs.runpod.io/pods/pricing (container disk, network volume < 1 TB)"
+}

@@ -1,0 +1,41 @@
+{
+  "records": [
+    {
+      "startTime": "2027-01-15T08:00:00Z",
+      "endTime": "2027-01-15T09:00:00Z",
+      "podId": "pod_new001",
+      "timeBilledMs": 3600000,
+      "diskSpaceBilledGb": 10,
+      "totalAmount": 0.271,
+      "gpuAmount": 0.27,
+      "cpuAmount": 0.0,
+      "diskAmount": 0.001
+    },
+    {
+      "startTime": "2027-01-15T09:00:00Z",
+      "endTime": "2027-01-15T10:00:00Z",
+      "podId": "pod_new001",
+      "timeBilledMs": 600000,
+      "diskSpaceBilledGb": 10,
+      "totalAmount": 0.045,
+      "gpuAmount": 0.045,
+      "cpuAmount": 0.0,
+      "diskAmount": 0.0
+    }
+  ],
+  "metadata": {
+    "query": {
+      "startTime": "2027-01-15T08:00:00Z",
+      "endTime": "2027-01-15T10:00:00Z",
+      "bucketSize": "hour"
+    },
+    "recordCount": 2,
+    "uniquePodCount": 1,
+    "totals": {
+      "totalAmount": 0.316,
+      "gpuAmount": 0.315,
+      "cpuAmount": 0.0,
+      "diskAmount": 0.001
+    }
+  }
+}

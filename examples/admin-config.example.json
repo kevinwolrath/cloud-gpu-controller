@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "install_id": "example01",
+  "database": "state/controller.db",
+  "policy": "policy.json",
+  "artifacts_dir": "state/artifacts",
+  "provider": {
+    "kind": "simulator",
+    "simulator": {"state": "state/simulator.db", "seed": 1},
+    "runpod": {
+      "api_key_file": "secrets/runpod-controller.key",
+      "supervisor_api_key_file": "secrets/runpod-supervisor.key",
+      "live_enabled": false,
+      "storage_rates_file": "runpod-storage-rates.json",
+      "cloud": "SECURE"
+    }
+  },
+  "service": {"host": "127.0.0.1", "port": 8765},
+  "alerts": {"file": "state/alerts.jsonl"}
+}

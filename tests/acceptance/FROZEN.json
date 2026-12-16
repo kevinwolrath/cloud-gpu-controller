@@ -2,5 +2,17 @@
   "tests/acceptance/test_issue1_foundation.py": "d4345432b2898215a6bc40cdfc7d4507f1ef5a90ee1f006c2a2bc4e945728381",
   "tests/acceptance/test_issue2_budget.py": "5fb5871b0eeb6892c634cb0f54058f3d73488e7987fbe86e1ea7baf5e13158a3",
   "tests/acceptance/test_issue3_lifecycle.py": "689ea144639cd4bf376947c7c89818eb7098867c4398e6d8a702be1e90cc2a64",
-  "tests/conftest.py": "bd363831a20d0befa617c31634134e7848b26df0585ffe5db9a2faeb83a1362c"
+  "tests/acceptance/test_issue4_runpod.py": "ae16ae5cd706dcdbbb1ccc1d0f68035d9760127245bfc17b05abaf296e43321d",
+  "tests/conftest.py": "bd363831a20d0befa617c31634134e7848b26df0585ffe5db9a2faeb83a1362c",
+  "tests/fixtures/runpod/balance.json": "1d11a5b74989783721befd4a41ae0acbd23468a73b6e160b6c081eedabe2b2c3",
+  "tests/fixtures/runpod/billing_pod.json": "57fdcd6d6490b20526067d5a502142b67f7696f3b67e47bf98327244d5c3cba9",
+  "tests/fixtures/runpod/billing_volume.json": "30ac90f10518dae0291030eda69d5d4433f68a00dccf05d41642e9b80f46560a",
+  "tests/fixtures/runpod/catalog_gpus.json": "a612b66f42c6a370f4c687f916f8868bdb72f66407338cd1132ead0848d45c93",
+  "tests/fixtures/runpod/error_400.json": "650d5e4b103abfa71da4ec35535e49e0a6aac413a7b73c9c545fb30d5232c4e2",
+  "tests/fixtures/runpod/pod_created.json": "cb0644d4f80d4fb28c8f4d0e0212155d4187c76de4e323ae013d6f98b2d7f659",
+  "tests/fixtures/runpod/pod_running.json": "beb8cbf9288ed66b1282f11b5d7f68c0fe83a4e1425a74f231e25ab753ca8b8d",
+  "tests/fixtures/runpod/pods_page1.json": "5841f11d75ed7aa1d40bc5ea7c4f3e45f7f8a37d4527cd1f46f9c9620228f9ae",
+  "tests/fixtures/runpod/pods_page2.json": "5c6b42801af900fe805cb3edf79989e7c7cc5a8ec4a48e1b362ecfdef8918ad8",
+  "tests/fixtures/runpod/queued_pod.json": "abcfda7d7acc7092d61744493ac2d6e9363098c0692a920987fa03563a011785",
+  "tests/fixtures/runpod/volumes.json": "f876be6a47793803862bb4ca792116b036f8603e7d4a1fb1f06a51578db330ef"
 }

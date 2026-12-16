@@ -1,0 +1,22 @@
+{
+  "networkVolumes": [
+    {
+      "id": "vol_cgc001",
+      "name": "cgc-test01ab-jabc-v",
+      "size": 20,
+      "dataCenter": "EU-RO-1",
+      "type": "STANDARD"
+    },
+    {
+      "id": "vol_keep01",
+      "name": "team-datasets",
+      "size": 500,
+      "dataCenter": "EU-RO-1",
+      "type": "STANDARD"
+    }
+  ],
+  "pagination": {
+    "nextCursor": null,
+    "hasNextPage": false
+  }
+}
