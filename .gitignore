@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+# Local controller state and secrets never belong in git.
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+secrets/
+local/
+*.key
+*.pem
+admin-config.json
