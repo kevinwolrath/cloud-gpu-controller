@@ -1,0 +1,29 @@
+# Example unit for the supervisor. Adjust paths and the user, then:
+#   sudo cp cgc-supervisor.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now cgc-supervisor
+# The supervisor must run on the always-on host that holds the controller database,
+# never on the agent's laptop. It reads only the admin config and the supervisor key file.
+[Unit]
+Description=cloud-gpu-controller supervisor (deadline enforcement and cleanup)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cgc
+Group=cgc
+WorkingDirectory=/srv/cgc
+ExecStart=/srv/cgc/.venv/bin/cgc supervisor run --config /srv/cgc/admin-config.json
+Restart=always
+RestartSec=5
+# Leave CGC_ALLOW_LIVE unset unless the administrator has approved live mode.
+# Environment=CGC_ALLOW_LIVE=1
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/srv/cgc
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

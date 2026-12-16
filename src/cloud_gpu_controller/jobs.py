@@ -84,6 +84,11 @@ class JobService:
     # ----------------------------------------------------------------- submit
     def submit(self, spec: JobSpec | dict, idempotency_key: str) -> JobRecord:
         spec = spec if isinstance(spec, JobSpec) else JobSpec.model_validate(spec)
+        from cloud_gpu_controller.emergency import EmergencyStopError, emergency_stop_reason
+
+        stopped = emergency_stop_reason(self.db)
+        if stopped is not None:
+            raise EmergencyStopError(f"emergency stop is active ({stopped}); no new jobs are accepted")
 
         def create_job(conn: sqlite3.Connection, auth: Authorization) -> None:
             self._insert(conn, auth)

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import socket
 import sys
 import time
 import traceback
@@ -57,17 +59,25 @@ class ControllerApp:
                 install_id=self.config.install_id, clock=self.now, max_create_attempts=sc.max_create_attempts,
                 teardown_grace_seconds=sc.teardown_grace_seconds, alert=self.alert,
                 provisioning_blocked=self.provisioning_blocked, termination_alert_after=sc.termination_alert_after,
+                retention_allowed=lambda project: self.budget.approval_active(project, "persistent_storage"),
             )
         return self._scheduler
 
     def start_scheduler(self, poll_seconds: float | None = None) -> SchedulerThread:
-        return SchedulerThread(self.scheduler, poll_seconds or self.config.scheduler.poll_seconds,
-                               on_error=self.log_exception).start()
+        from cloud_gpu_controller.leases import CONTROLLER, LeaseStore
+
+        poll = poll_seconds or self.config.scheduler.poll_seconds
+        leases = LeaseStore(self.db)
+        holder = f"{socket.gethostname()}:{os.getpid()}"
+        heartbeat_seconds = max(30.0, poll * 6)
+        return SchedulerThread(self.scheduler, poll, on_error=self.log_exception,
+                               on_round=lambda: leases.heartbeat(CONTROLLER, holder, heartbeat_seconds)).start()
 
     def provisioning_blocked(self) -> str | None:
         """Reason new provisioning is blocked (emergency stop), or None."""
-        row = self.db.conn.execute("SELECT value FROM settings WHERE key = 'emergency_stop'").fetchone()
-        return None if row is None or row[0] == "" else row[0]
+        from cloud_gpu_controller.emergency import emergency_stop_reason
+
+        return emergency_stop_reason(self.db)
 
     def alert(self, severity: str, message: str, detail: dict[str, Any]) -> None:
         from cloud_gpu_controller.alerts import AlertSink

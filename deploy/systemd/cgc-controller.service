@@ -1,0 +1,23 @@
+# Example unit for the controller service (HTTP API + scheduler). Same host as the supervisor.
+[Unit]
+Description=cloud-gpu-controller service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cgc
+Group=cgc
+WorkingDirectory=/srv/cgc
+ExecStart=/srv/cgc/.venv/bin/cgc serve --config /srv/cgc/admin-config.json
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/srv/cgc
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

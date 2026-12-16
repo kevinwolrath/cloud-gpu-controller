@@ -17,9 +17,12 @@ app = typer.Typer(no_args_is_help=True, add_completion=False,
 secrets_app = typer.Typer(no_args_is_help=True, help="Secret scanning.")
 db_app = typer.Typer(no_args_is_help=True, help="Controller database maintenance (administrator).")
 admin_app = typer.Typer(no_args_is_help=True, help="Administrator commands.")
+supervisor_app = typer.Typer(no_args_is_help=True,
+                             help="Supervisor: deadline enforcement and cleanup, independent of the controller.")
 app.add_typer(secrets_app, name="secrets")
 app.add_typer(db_app, name="db")
 app.add_typer(admin_app, name="admin")
+app.add_typer(supervisor_app, name="supervisor")
 
 ServerOpt = Annotated[str, typer.Option("--server", envvar="CGC_SERVER", help="Controller service URL.")]
 TokenOpt = Annotated[str, typer.Option("--token", envvar="CGC_TOKEN", help="Bearer token.", show_default=False)]
@@ -245,6 +248,91 @@ def admin_approve(
     """Approve a storage exception for a project until a deadline (administrator)."""
     _echo_json(_call(server, token, "POST", "/v1/admin/approvals",
                      {"project": project, "kind": kind, "expires_at": expires_at}))
+
+
+@admin_app.command("emergency-stop")
+def admin_emergency_stop(reason: Annotated[str, typer.Option(help="Why provisioning is being stopped.")],
+                         server: ServerOpt = "http://127.0.0.1:8765", token: TokenOpt = "") -> None:
+    """Block provisioning and terminate every managed resource (administrator)."""
+    _echo_json(_call(server, token, "POST", "/v1/admin/emergency-stop", {"reason": reason}))
+
+
+@admin_app.command("emergency-clear")
+def admin_emergency_clear(server: ServerOpt = "http://127.0.0.1:8765", token: TokenOpt = "") -> None:
+    """Lift the emergency stop (administrator)."""
+    _echo_json(_call(server, token, "DELETE", "/v1/admin/emergency-stop"))
+
+
+@admin_app.command("alerts")
+def admin_alerts(server: ServerOpt = "http://127.0.0.1:8765", token: TokenOpt = "") -> None:
+    """List unacknowledged alerts (administrator)."""
+    _echo_json(_call(server, token, "GET", "/v1/admin/alerts"))
+
+
+# ----------------------------------------------------------------- supervisor (runs on the server host)
+def _supervisor(config: Path):  # type: ignore[no-untyped-def]
+    from cloud_gpu_controller.supervisor import SupervisorApp
+
+    return SupervisorApp.from_config_file(config)
+
+
+@supervisor_app.command("run")
+def supervisor_run(config: ConfigOpt,
+                   once: Annotated[bool, typer.Option("--once", help="Run one round and exit.")] = False) -> None:
+    """Run the supervisor. Uses the restricted provider credential; needs no service token."""
+    import signal
+    import threading
+    import traceback
+
+    from cloud_gpu_controller.supervisor import dumps
+
+    sup = _supervisor(config)
+    if once:
+        report = sup.run_once()
+        if report is None:
+            typer.echo(f"another supervisor holds the lease ({sup.lease_holder()}); nothing done")
+        else:
+            typer.echo(dumps(report.as_dict()))
+        return
+    stop = threading.Event()
+    for name in ("SIGTERM", "SIGINT", "SIGBREAK"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda *_: stop.set())
+    typer.echo(f"supervisor {sup.holder} running (poll {sup.config.supervisor.poll_seconds}s)")
+    sup.run_forever(stop, on_error=lambda exc: traceback.print_exception(type(exc), exc, exc.__traceback__,
+                                                                        file=sys.stderr))
+
+
+@supervisor_app.command("status")
+def supervisor_status(config: ConfigOpt) -> None:
+    """Show emergency stop, leases, active jobs, held reservations and unresolved orphans."""
+    from cloud_gpu_controller.supervisor import dumps
+
+    typer.echo(dumps(_supervisor(config).status()))
+
+
+@supervisor_app.command("emergency-stop")
+def supervisor_emergency_stop(config: ConfigOpt, reason: Annotated[str, typer.Option()]) -> None:
+    """Set the emergency stop locally (works while the controller service is down)."""
+    from cloud_gpu_controller.emergency import set_emergency_stop
+
+    sup = _supervisor(config)
+    try:
+        set_emergency_stop(sup.db, reason, actor="supervisor-cli")
+    except ValueError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    sup.alert("critical", f"emergency stop set on the supervisor host: {reason.strip()}", {"reason": reason.strip()})
+    typer.echo(f"emergency stop active: {reason.strip()}")
+
+
+@supervisor_app.command("emergency-clear")
+def supervisor_emergency_clear(config: ConfigOpt) -> None:
+    """Lift the emergency stop locally."""
+    from cloud_gpu_controller.emergency import clear_emergency_stop
+
+    clear_emergency_stop(_supervisor(config).db, actor="supervisor-cli")
+    typer.echo("emergency stop cleared")
 
 
 def main() -> None:

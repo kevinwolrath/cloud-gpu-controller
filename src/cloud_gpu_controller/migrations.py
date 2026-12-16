@@ -154,4 +154,29 @@ MIGRATIONS: list[tuple[int, str, list[str]]] = [
             )""",
         ],
     ),
+    (
+        5,
+        "supervisor_leases_and_orphans",
+        [
+            """CREATE TABLE leases (
+                name TEXT PRIMARY KEY,
+                holder TEXT NOT NULL,
+                acquired_at REAL NOT NULL,
+                expires_at REAL NOT NULL,
+                heartbeat_at REAL NOT NULL
+            )""",
+            """CREATE TABLE orphans (
+                provider_id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                name TEXT NOT NULL,
+                job_id TEXT,
+                reason TEXT NOT NULL,
+                first_seen_at INTEGER NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                alerted INTEGER NOT NULL DEFAULT 0,
+                terminated_at INTEGER,
+                gone_at INTEGER
+            )""",
+        ],
+    ),
 ]

@@ -16,6 +16,8 @@ Behaviour is deterministic for a given seed and sequence of calls:
 * ``stop_at`` stops an instance provider-side (it keeps billing disk), as RunPod does.
 
 Faults are injected with :meth:`SimulatorProvider.inject` and persist in the state file.
+A ``role="supervisor"`` simulator models the supervisor's restricted credential: it can
+list, terminate, delete and read billing, but every create is refused.
 """
 
 from __future__ import annotations
@@ -87,7 +89,11 @@ class SimulatorProvider(Provider):
     def __init__(self, state_path: str | Path, *, seed: int = 0, start_time: int | None = None,
                  boot_seconds: int = 60, billing_delay_seconds: int = 300, consistency_seconds: int = 60,
                  default_workload_seconds: int = 120, catalog: dict[str, int] | None = None,
-                 balance_micros: int = 50_000_000, runtime: WorkloadRunner | None = None) -> None:
+                 balance_micros: int = 50_000_000, runtime: WorkloadRunner | None = None,
+                 role: str = "controller") -> None:
+        if role not in ("controller", "supervisor"):
+            raise ValueError(f"unknown credential role {role!r}")
+        self.role = role
         self.state_path = Path(state_path)
         self.db = Database(self.state_path)
         self.clock = VirtualClock(self.state_path, start=start_time)
@@ -107,7 +113,11 @@ class SimulatorProvider(Provider):
             conn.execute("INSERT OR IGNORE INTO sim_meta(key, value) VALUES ('seed', ?)", (str(seed),))
 
     def __repr__(self) -> str:
-        return f"SimulatorProvider(state={self.state_path.name!r}, seed={self.seed})"
+        return f"SimulatorProvider(state={self.state_path.name!r}, seed={self.seed}, role={self.role!r})"
+
+    def _require_create_scope(self) -> None:
+        if self.role != "controller":
+            raise ProviderError(f"credential role {self.role!r} may not create resources")
 
     # ----------------------------------------------------------------- faults and introspection
     def inject(self, fault: str, *, count: int = 1, **params: Any) -> None:
@@ -190,6 +200,7 @@ class SimulatorProvider(Provider):
         return f"{prefix}-{digest}"
 
     def create_instance(self, request: InstanceRequest) -> ProviderResource:
+        self._require_create_scope()
         self._check_outage()
         if request.gpu_type not in self.catalog:
             raise ProviderError(f"unknown GPU type {request.gpu_type!r}")
@@ -230,6 +241,7 @@ class SimulatorProvider(Provider):
         return resource
 
     def create_volume(self, name: str, size_gb: int) -> ProviderResource:
+        self._require_create_scope()
         self._check_outage()
         with self.db.transaction() as conn:
             self._call(conn, "create_volume", name)
@@ -278,8 +290,12 @@ class SimulatorProvider(Provider):
         with self.db.transaction() as conn:
             self._call(conn, f"terminate_{kind}", provider_id)
             failed = self._take_fault(conn, fault) is not None
+            # leave_volume: the provider acknowledges the delete but the volume stays (and keeps billing)
+            left = kind == "volume" and not failed and self._take_fault(conn, "leave_volume") is not None
         if failed:
             raise ProviderError(f"simulated {kind} termination failure")
+        if left:
+            return
         with self.db.transaction() as conn:
             row = conn.execute("SELECT * FROM sim_resources WHERE provider_id = ?", (provider_id,)).fetchone()
             if row is None or row["terminated_at"] is not None:

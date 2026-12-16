@@ -94,6 +94,42 @@ def create_approval(app: ControllerApp, request: Request) -> tuple[int, Any]:
     return 201, {"id": approval_id}
 
 
+@router.add("GET", "/v1/admin/emergency-stop", "admin")
+def get_emergency_stop(app: ControllerApp, request: Request) -> tuple[int, Any]:
+    reason = app.provisioning_blocked()
+    return status_ok({"active": reason is not None, "reason": reason})
+
+
+@router.add("POST", "/v1/admin/emergency-stop", "admin")
+def post_emergency_stop(app: ControllerApp, request: Request) -> tuple[int, Any]:
+    from cloud_gpu_controller.emergency import set_emergency_stop
+
+    body = request.body if isinstance(request.body, dict) else {}
+    reason = body.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        raise HttpError(400, "an emergency stop needs a non-empty 'reason'")
+    set_emergency_stop(app.db, reason, actor=request.principal.name if request.principal else "admin")
+    app.alert("critical", f"emergency stop set: {reason.strip()}", {"reason": reason.strip()})
+    return status_ok({"active": True, "reason": reason.strip()})
+
+
+@router.add("DELETE", "/v1/admin/emergency-stop", "admin")
+def delete_emergency_stop(app: ControllerApp, request: Request) -> tuple[int, Any]:
+    from cloud_gpu_controller.emergency import clear_emergency_stop
+
+    clear_emergency_stop(app.db, actor=request.principal.name if request.principal else "admin")
+    return status_ok({"active": False, "reason": None})
+
+
+@router.add("GET", "/v1/admin/alerts", "admin")
+def list_alerts(app: ControllerApp, request: Request) -> tuple[int, Any]:
+    from cloud_gpu_controller.alerts import AlertSink
+    from cloud_gpu_controller.config import resolve
+
+    sink = AlertSink(app.db, resolve(app.base_dir, app.config.alerts.file))
+    return status_ok({"alerts": sink.list(unacknowledged_only=request.q("all") is None)})
+
+
 @router.add("POST", "/v1/admin/tokens", "admin")
 def create_token(app: ControllerApp, request: Request) -> tuple[int, Any]:
     body = request.body or {}
@@ -108,6 +144,7 @@ def create_token(app: ControllerApp, request: Request) -> tuple[int, Any]:
 # ----------------------------------------------------------------- jobs (agent routes, project-scoped)
 def _job_errors(fn):  # type: ignore[no-untyped-def]
     from cloud_gpu_controller.budget import IdempotencyConflictError, PolicyViolationError
+    from cloud_gpu_controller.emergency import EmergencyStopError
     from cloud_gpu_controller.jobs import JobError, JobNotFoundError
     from cloud_gpu_controller.ledger import BudgetExceededError
     from cloud_gpu_controller.providers.base import PricingError, ProviderError
@@ -117,6 +154,8 @@ def _job_errors(fn):  # type: ignore[no-untyped-def]
             return fn(app, request)
         except JobNotFoundError as exc:
             raise HttpError(404, f"job not found: {exc}") from exc
+        except EmergencyStopError as exc:
+            raise HttpError(423, str(exc)) from exc
         except PolicyViolationError as exc:
             raise HttpError(422, f"policy violation: {exc}") from exc
         except BudgetExceededError as exc:

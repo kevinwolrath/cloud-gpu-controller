@@ -211,6 +211,10 @@ class BudgetService:
     def approvals(self) -> list[dict[str, object]]:
         return [dict(r) for r in self.db.conn.execute("SELECT * FROM approvals ORDER BY id")]
 
+    def approval_active(self, project: str, kind: str) -> bool:
+        """True while an unrevoked administrator approval of ``kind`` covers ``project``."""
+        return self._approved(project, kind, self._clock())
+
     def _approved(self, project: str, kind: str, now: int) -> bool:
         row = self.db.conn.execute(
             "SELECT 1 FROM approvals WHERE project = ? AND kind = ? AND revoked = 0 AND expires_at > ? LIMIT 1",

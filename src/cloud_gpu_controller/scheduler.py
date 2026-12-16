@@ -61,7 +61,8 @@ class Scheduler:
                  clock: Callable[[], int], max_create_attempts: int = 2, teardown_grace_seconds: int = 300,
                  alert: Callable[[str, str, dict[str, Any]], None] | None = None,
                  provisioning_blocked: Callable[[], str | None] | None = None,
-                 termination_alert_after: int = 3) -> None:
+                 termination_alert_after: int = 3,
+                 retention_allowed: Callable[[str], bool] | None = None, actor: str = "controller") -> None:
         self.db = db
         self.provider = provider
         self.jobs = jobs
@@ -73,6 +74,8 @@ class Scheduler:
         self.alert = alert or (lambda severity, message, detail: None)
         self.provisioning_blocked = provisioning_blocked or (lambda: None)
         self.termination_alert_after = termination_alert_after
+        self.retention_allowed = retention_allowed or (lambda project: True)
+        self.actor = actor
         self.crash_plan = CrashPlan()
 
     # ----------------------------------------------------------------- loop
@@ -81,8 +84,8 @@ class Scheduler:
         if not active:
             return 0
         listing: list[ProviderResource] | None = None
-        if any(j.state in (JobState.PROVISIONING, JobState.RUNNING, JobState.COLLECTING, JobState.TERMINATING)
-               for j in active):
+        if any(j.state in (JobState.PROVISIONING, JobState.RUNNING, JobState.COLLECTING, JobState.TERMINATING,
+                           JobState.TERMINATED) for j in active):
             try:
                 listing = self.provider.list_resources()
             except ProviderError as exc:
@@ -191,16 +194,35 @@ class Scheduler:
                     self._note(job.job_id, "warning", f"could not terminate duplicate: {exc}")
         return primary
 
-    # ----------------------------------------------------------------- RESERVED
-    def _reserved(self, job: JobRecord, listing: list[ProviderResource] | None) -> bool:
+    # ----------------------------------------------------------------- stop enforcement
+    def enforce_stop(self, job: JobRecord) -> bool:
+        """Apply a cancel, emergency stop or deadline without any provider call.
+
+        Used by the controller's own handlers and by the supervisor, which enforces
+        deadlines even when the controller and the client are gone. A cancelled job that
+        is already collecting may finish collecting (still bounded by its deadline)."""
         now = self.clock()
         reason = self._stop_reason(job, now)
-        if reason is not None:
-            spec = self.jobs.spec(job.job_id)
+        if reason is None:
+            return False
+        state = JobState(job.state)
+        spec = self.jobs.spec(job.job_id)
+        if state == JobState.RESERVED:
             with self.db.transaction() as conn:
-                self._transition(conn, job, JobState.TERMINATED, f"stopped before provisioning: {reason}",
-                                 outcome=str(reason), terminated_at=now,
+                self._transition(conn, job, JobState.TERMINATED, f"{self.actor}: stopped before provisioning: "
+                                 f"{reason}", outcome=str(reason), terminated_at=now,
                                  missing_outputs=json.dumps(self._required_missing(spec, [])))
+            return True
+        if state == JobState.COLLECTING and reason == Outcome.CANCELLED:
+            return False
+        if state in (JobState.PROVISIONING, JobState.RUNNING, JobState.COLLECTING):
+            return self._to_terminating(job, reason, f"{self.actor}: stopping during {state.value.lower()}: {reason}",
+                                        self._required_missing(spec, job.collected_outputs))
+        return False
+
+    # ----------------------------------------------------------------- RESERVED
+    def _reserved(self, job: JobRecord, listing: list[ProviderResource] | None) -> bool:
+        if self.enforce_stop(job):
             return True
         missing = self.jobs.missing_inputs(job.job_id)
         if missing:
@@ -279,6 +301,12 @@ class Scheduler:
             conn.execute("UPDATE jobs SET create_attempts = create_attempts + 1, create_requested_at = ? "
                          "WHERE job_id = ? AND state = ?", (now, job.job_id, JobState.PROVISIONING.value))
         self.crash_plan.check("PROVISIONING:before_provider_call")
+        if self.provisioning_blocked() is not None:  # last check before money can be spent
+            with self.db.transaction() as conn:
+                conn.execute("UPDATE jobs SET create_attempts = create_attempts - 1, create_requested_at = NULL "
+                             "WHERE job_id = ? AND state = ?", (job.job_id, JobState.PROVISIONING.value))
+            return self._to_terminating(self.jobs.get(job.job_id), Outcome.EMERGENCY_STOP,
+                                        "emergency stop: create not sent", self._required_missing(spec, []))
         row = self.db.conn.execute("SELECT resource_name, volume_id, create_attempts FROM jobs WHERE job_id = ?",
                                    (job.job_id,)).fetchone()
         request = InstanceRequest(
@@ -423,7 +451,8 @@ class Scheduler:
         if resource_kind != ResourceKind.VOLUME.value:
             return False
         spec = self.jobs.spec(job.job_id)
-        return spec.storage.persistent  # approved persistent storage is kept; everything else is temporary
+        # Approved persistent storage is kept while its approval lasts; everything else is temporary.
+        return spec.storage.persistent and self.retention_allowed(spec.project)
 
     def _terminating(self, job: JobRecord, listing: list[ProviderResource] | None) -> bool:
         if listing is not None:
@@ -478,15 +507,60 @@ class Scheduler:
                              terminated_at=self.clock())
         return True
 
+    def teardown(self, job: JobRecord, listing: list[ProviderResource] | None) -> bool:
+        """Terminate every tracked, non-retained resource of a TERMINATING job."""
+        return self._terminating(job, listing)
+
+    def reconcile(self, job: JobRecord, listing: list[ProviderResource] | None = None) -> bool:
+        """Settle a TERMINATED job once every resource is gone and its billing is final."""
+        return self._terminated(job, listing)
+
+    def _stragglers(self, job: JobRecord, listing: list[ProviderResource] | None) -> int:
+        """Track and remove owned resources that became visible after termination (for
+        example a create whose outcome was hidden for longer than the consistency window).
+        Returns how many are still present; settlement waits until that is zero."""
+        if listing is not None:
+            self._owned(job, listing)
+        rows = self.db.conn.execute("SELECT * FROM job_resources WHERE job_id = ? AND gone_at IS NULL AND retained = 0",
+                                    (job.job_id,)).fetchall()
+        remaining = 0
+        for row in rows:
+            if self._retained(job, row["kind"]):
+                with self.db.transaction() as conn:
+                    conn.execute("UPDATE job_resources SET retained = 1 WHERE provider_id = ?", (row["provider_id"],))
+                continue
+            self._note(job.job_id, "warning", f"resource {row['provider_id']} still present after termination; "
+                                              "removing it before settlement")
+            try:
+                if row["kind"] == ResourceKind.INSTANCE.value:
+                    self.provider.terminate_instance(row["provider_id"])
+                else:
+                    self.provider.delete_volume(row["provider_id"])
+                current = self.provider.get_resource(row["provider_id"])
+            except ProviderError:
+                remaining += 1
+                continue
+            if current is None or current.status == ResourceStatus.TERMINATED:
+                with self.db.transaction() as conn:
+                    conn.execute("UPDATE job_resources SET gone_at = ? WHERE provider_id = ?",
+                                 (self.clock(), row["provider_id"]))
+            else:
+                remaining += 1
+        return remaining
+
     # ----------------------------------------------------------------- TERMINATED
     def _terminated(self, job: JobRecord, listing: list[ProviderResource] | None) -> bool:
+        if self._stragglers(job, listing):
+            self._note(job.job_id, "warning", "resources still present after termination; reservation held")
+            return False
         rows = self.db.conn.execute("SELECT * FROM job_resources WHERE job_id = ?", (job.job_id,)).fetchall()
         total = 0
         final = True
         now = self.clock()
         for row in rows:
             try:
-                statement = self.provider.billing(row["provider_id"], job.created_at, job.terminated_at or now)
+                until = max(job.terminated_at or now, row["gone_at"] or 0)  # retained storage bills until deleted
+                statement = self.provider.billing(row["provider_id"], job.created_at, until)
             except ProviderError as exc:
                 self._note(job.job_id, "warning", f"billing unavailable: {exc}")
                 return False
@@ -516,10 +590,12 @@ class SchedulerThread:
     """Runs ``Scheduler.run_once`` in a background thread until stopped."""
 
     def __init__(self, scheduler: Scheduler, poll_seconds: float,
-                 on_error: Callable[[BaseException], None] | None = None) -> None:
+                 on_error: Callable[[BaseException], None] | None = None,
+                 on_round: Callable[[], None] | None = None) -> None:
         self.scheduler = scheduler
         self.poll_seconds = poll_seconds
         self.on_error = on_error
+        self.on_round = on_round
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, name="cgc-scheduler", daemon=True)
 
@@ -530,6 +606,8 @@ class SchedulerThread:
     def _loop(self) -> None:
         while not self._stop.is_set():
             try:
+                if self.on_round is not None:
+                    self.on_round()
                 self.scheduler.run_once()
             except Exception as exc:  # noqa: BLE001 - keep the loop alive; errors are reported
                 if self.on_error:
