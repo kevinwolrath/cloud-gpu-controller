@@ -11,13 +11,15 @@ without the original conversation.
 ## Source of truth
 
 The GitHub issues on `kevinwolrath/cloud-gpu-controller` are the specification. Read
-each issue's body **and comments**: issues #2, #5, #6 and #7 carry the mandatory storage
+each issue's body **and comments**: issue #9 carries REQ-37 to REQ-44; issues #2, #5, #6 and #7 carry the mandatory storage
 requirements REQ-33 to REQ-36 in a comment.
 
 ## Hard rules
 
 - No real cloud provisioning and no paid API calls. Live mode stays disabled.
 - Stop before issue #7. Live spending needs explicit approval from the repository owner.
+  Issue #9 (its prerequisite) is complete; the #7 configuration is prepared in
+  `examples/live-benchmark/` with live mode off.
 - Never weaken a frozen acceptance test (`tests/acceptance/FROZEN.json`).
 - No stubs or mocks in place of core functionality. The simulator is an explicit,
   separate provider.

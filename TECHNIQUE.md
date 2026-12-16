@@ -32,3 +32,8 @@ How work on this repository is done, so results stay comparable across agents.
 - Anything a workload produced is untrusted: scan outputs without following symlinks (`paths.scan_tree`), copy only declared paths, and verify size and sha256 before publishing.
 - Every loop that moves data checks the job deadline before each unit of work.
 - Container tests must run on Linux CI (`require_docker` fails there instead of skipping).
+- Provider fixtures (`tests/fixtures/runpod_cloud.py`) emulate the provider's HTTP API and run the real agent; the adapter, channel and transfer code under test are the production code.
+- `401`/`403` are `AuthorizationError`: never retried, always alerted.
+- Deadlines and reservations are never extended. Timeouts (startup, transfer) end the job inside the original window.
+- Nothing in `src/` may contain workload-specific logic (REQ-44 test); workloads live in `examples/`.
+- Code that runs inside a pod (`agent/pod_agent.py`) is standard library only and Python 3.8 compatible.

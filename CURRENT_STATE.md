@@ -10,7 +10,8 @@ Updated at the end of every issue. See [checkpoints/CURRENT.json](checkpoints/CU
 | #4 | RunPod adapter and capability assessment | **done** | [evidence/issue-4](evidence/issue-4/README.md) |
 | #5 | Independent supervisor and emergency stop | **done** | [evidence/issue-5](evidence/issue-5/README.md) |
 | #6 | Container workloads, artifacts and checkpoints | **done** | [evidence/issue-6](evidence/issue-6/README.md) |
-| #7 | Controlled live benchmark and safety gate | **blocked: needs owner approval** | — |
+| #9 | RunPod remote execution and artifact transfer (prerequisite for #7) | **done** | [evidence/issue-9](evidence/issue-9/README.md) |
+| #7 | Controlled live benchmark and safety gate | **prepared; blocked: needs owner approval of live spend** | [examples/live-benchmark](examples/live-benchmark/README.md) |
 | #8 | Project integration, dashboard and public release | not started | — |
 
 ## What exists
@@ -23,12 +24,21 @@ Updated at the end of every issue. See [checkpoints/CURRENT.json](checkpoints/CU
 - `providers/simulator.py`: the explicit offline provider. `providers/factory.py`: provider selection and live-mode gate.
 - `supervisor.py`, `leases.py`, `emergency.py`: the independent supervisor (restricted credential, durable lease, orphan sweep) and the emergency stop. See [docs/operations.md](docs/operations.md).
 - `runtime.py` (isolated Docker runtime), `transfer.py` (resumable, bounded, hash-verified transfers), job manifests and checkpoints. See [docs/job-spec.md](docs/job-spec.md).
-- CLI `cgc`: validate, secrets scan, estimate, submit, status, logs, cancel, budget, fetch, serve, admin ... (including emergency-stop, emergency-clear and alerts), supervisor run/status/emergency-stop/emergency-clear
+- `agent/pod_agent.py` (stdlib agent inside each RunPod pod) and `providers/runpod_channel.py` (its client over RunPod's HTTP proxy): uploads, start, status, downloads, shutdown. See [docs/providers/runpod.md](docs/providers/runpod.md#workload-channel-req-37-req-38).
+- `watchdog.py`: the independent watchdog (own host, database and key; deadlines registered before create, only shortened). `credcheck.py`: read-only credential check. `db.backup_database`. See [docs/operations.md](docs/operations.md).
+- CLI `cgc`: validate, secrets scan, estimate, submit, status, logs, cancel, budget, fetch, serve, admin ... (including emergency-stop, emergency-clear and alerts), supervisor run/status/emergency-stop/emergency-clear, watchdog run/status/emergency-stop/emergency-clear, admin backup/check-credentials/gen-secret
 
 Frozen-test amendments (test-code defects only, assertions unchanged) are logged in [tests/acceptance/AMENDMENTS.md](tests/acceptance/AMENDMENTS.md).
 
 ## Known limitations (input for #7)
 
-- RunPod pods have no file API, so jobs are refused at submission on RunPod (`supports_workload_channel = False`). Live runs need a data channel design first, for example a per-job transfer agent behind RunPod's HTTP proxy.
-- The supervisor shares the controller's SQLite database, so it runs on the same server host as a separate process.
-- Nothing has been exercised against a live provider.
+- Nothing has been exercised against a live provider. The RunPod adapter, agent, proxy
+  behaviour and billing were built from the official documentation and tested against the
+  offline fixture `tests/fixtures/runpod_cloud.py`.
+- RunPod cannot make a key terminate-only (self-serve keys are All, Restricted per API, or
+  Read Only). The supervisor and watchdog refuse to create in code; an organization custom
+  role is the only provider-side restriction.
+- No endpoint reports a key's permissions, so create and terminate rights are only proven
+  by the first live run. `cgc admin check-credentials` checks what read-only calls can.
+- The image must contain Python 3.8 or newer for the pod agent.
+- The supervisor shares the controller's database; the watchdog is the cross-host safeguard.
