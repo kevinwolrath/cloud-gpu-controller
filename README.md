@@ -68,8 +68,9 @@ in `tests/acceptance/` and are frozen by hash in `tests/acceptance/FROZEN.json`.
 - [Threat model](docs/threat-model.md)
 - [Job lifecycle](docs/lifecycle.md)
 - [Job specification, workload environment and artifacts](docs/job-spec.md)
-- [Operations: supervisor, emergency stop, outages](docs/operations.md)
-- [RunPod capability assessment](docs/providers/runpod.md)
+- [Operations: supervisor, watchdog, emergency stop, outages, backup and restore](docs/operations.md)
+- [RunPod capability assessment, credentials and workload channel](docs/providers/runpod.md)
+- [First live benchmark (prepared, not enabled)](examples/live-benchmark/README.md)
 - [Security policy](SECURITY.md)
 - [Agent handover](AGENTS.md)
 

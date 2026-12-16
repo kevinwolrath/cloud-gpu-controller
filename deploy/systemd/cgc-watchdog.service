@@ -1,0 +1,29 @@
+# Example unit for the independent watchdog (docs/operations.md "Independent watchdog").
+# Install it on a host OTHER than the controller's, with its own admin directory,
+# its own database and the supervisor key:
+#   sudo cp cgc-watchdog.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now cgc-watchdog
+[Unit]
+Description=cloud-gpu-controller independent watchdog (deadline enforcement from another host)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cgc
+Group=cgc
+WorkingDirectory=/srv/cgc-watchdog
+ExecStart=/srv/cgc-watchdog/.venv/bin/cgc watchdog run --config /srv/cgc-watchdog/admin-config.json
+Restart=always
+RestartSec=5
+# Leave CGC_ALLOW_LIVE unset unless the administrator has approved live mode.
+# Environment=CGC_ALLOW_LIVE=1
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/srv/cgc-watchdog
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

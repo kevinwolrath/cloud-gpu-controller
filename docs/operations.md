@@ -1,4 +1,4 @@
-# Operations: supervisor, emergency stop and failure handling
+# Operations: supervisor, watchdog, emergency stop and failure handling
 
 This page covers running the controller safely: where each process runs, what the supervisor does, how to use the emergency stop, and what happens when the provider fails.
 
@@ -9,6 +9,8 @@ This page covers running the controller safely: where each process runs, what th
 | Agent / client (`cgc submit`, HTTP calls) | the agent's machine or laptop | Nothing billable depends on it. Jobs keep their deadlines. |
 | Controller (`cgc serve`): API and scheduler | an always-on server host | The supervisor keeps enforcing deadlines and cleaning up. A restarted controller resumes every job from its durable state. |
 | Supervisor (`cgc supervisor run`) | the same server host (it shares the SQLite database), as a separate process | The controller still enforces deadlines. A standby supervisor takes over when the lease expires. The provider-side `stop_at` remains as a last line of defence. |
+| Watchdog (`cgc watchdog run`) | a **separate host**, with its own database and its own provider key | The controller and the supervisor still enforce deadlines. If `watchdog.required`, nothing new is provisioned until it is back. |
+| Pod agent (RunPod) | inside each pod | It exits at the deadline, or at the startup timeout if no workload started. `terminateOnExit` then terminates the pod. |
 | Provider-side stop (`stop_at` = deadline + teardown grace) | the provider | See "Provider outage" below. |
 
 The agent holds only a bearer token for the controller API. It holds no provider credential, cannot change policy, and cannot set or clear the emergency stop.
@@ -17,7 +19,7 @@ The agent holds only a bearer token for the controller API. It holds no provider
 
 `cgc supervisor run --config admin-config.json` runs supervision rounds every `supervisor.poll_seconds` seconds. It needs **no service token** and never calls the controller API. It reads the controller database and uses the provider with a **restricted** credential:
 
-- **RunPod:** `provider.runpod.supervisor_api_key_file`. Use a separate key, ideally one scoped to manage pods and volumes only. The adapter's `supervisor` role refuses every create before any request is sent. If no supervisor key is configured, the supervisor refuses to start; it never falls back to the controller's key.
+- **RunPod:** `provider.runpod.supervisor_api_key_file`. Use a separate key. RunPod cannot make a key terminate-only (see [runpod.md](providers/runpod.md#credentials-req-40)); a Read Only key cannot terminate, so it does not work. The adapter's `supervisor` role refuses every create before any request is sent. If no supervisor key is configured, the supervisor refuses to start; it never falls back to the controller's key.
 - **Simulator:** `role="supervisor"`. Every create is refused.
 
 So nothing the supervisor does can create or duplicate a resource. In each round it:
@@ -52,6 +54,89 @@ Example units are in [`deploy/systemd/`](../deploy/systemd/), and each unit file
 - the lease and the controller heartbeat;
 - active jobs, held reservations and unresolved orphans;
 - the count of unacknowledged alerts.
+
+
+## Independent watchdog
+
+The supervisor shares the controller's host and database, so it cannot help when that host
+is lost. The watchdog (REQ-42) can: it runs on **another host**, with **its own database**
+and **its own provider key**, and knows about jobs only through what the controller told it
+**before** creating anything.
+
+- **Registration before spending.** Before each create, the controller registers
+  `(job_id, deadline_at)` with the watchdog (`POST /v1/watchdog/jobs`). With
+  `watchdog.required: true`, a job whose registration fails is not provisioned. It is
+  retried, and never created unprotected. A registered deadline can be **shortened but
+  never extended**: an attempt is refused with `409`.
+- **Enforcement.** Each round (`supervisor.poll_seconds`), the watchdog lists the
+  installation's resources (`cgc-<install_id>-…`) with its own key and removes:
+  - a registered job's resources at `deadline + scheduler.teardown_grace_seconds`;
+  - a resource no job registered, after `supervisor.orphan_grace_seconds`;
+  - a released job's resources still present `watchdog.release_grace_seconds` after release;
+  - everything of this installation, at once, under the watchdog's own emergency stop.
+  Resources of other installations, or without the prefix, are never touched. Permission
+  failures (`401`/`403`) raise a critical alert once and are not retried in a tight loop.
+- **Controller heartbeat.** The controller posts a heartbeat each round. If it goes silent
+  while jobs are registered, the watchdog raises an alert; enforcement does not depend on it.
+- **Release.** After a job is TERMINATED and reconciled, the controller releases it.
+- **Lease.** Several watchdogs may share one watchdog database; only the holder of the
+  `watchdog` lease acts.
+
+### Set up
+
+On the watchdog host, use an administrator config with the **same `install_id`** as the
+controller, a `database` of its own, `provider.runpod.supervisor_api_key_file`, and:
+
+```json
+"watchdog": {"token_file": "secrets/watchdog.token", "listen_host": "127.0.0.1", "listen_port": 8766}
+```
+
+On the controller host, add the URL and the same token:
+
+```json
+"watchdog": {"url": "http://127.0.0.1:8766", "token_file": "secrets/watchdog.token", "required": true}
+```
+
+- Create the token once with `cgc admin gen-secret secrets/watchdog.token` and copy it to
+  both hosts (mode 600). Requests carry it as a bearer token, compared in constant time.
+- The client accepts plain `http` only to a loopback address. Between hosts, use an SSH
+  tunnel (`ssh -N -L 8766:127.0.0.1:8766 watchdog-host`) or a TLS reverse proxy and an
+  `https` URL. Never expose the watchdog port directly.
+- Install [`deploy/systemd/cgc-watchdog.service`](../deploy/systemd/cgc-watchdog.service).
+- `cgc watchdog status --config …` shows the lease, the registered jobs, the controller
+  heartbeat and unresolved resources. `cgc watchdog emergency-stop --reason …` removes every
+  resource of the installation at the next round, even while the controller host is down.
+
+## Controller host failure
+
+If the controller host is lost (with its database, supervisor and keys):
+
+1. **Spending is still bounded.** The watchdog terminates every registered job at its
+   deadline plus the teardown grace, and removes unregistered resources after the orphan
+   grace. On RunPod, each pod's agent also exits at the deadline, and `terminateOnExit`
+   terminates the pod. `stopAt` is the last line of defence.
+2. **Stop new work if needed.** `cgc watchdog emergency-stop --reason "controller host lost"`
+   removes everything at once, giving up the running jobs.
+3. **Restore** the controller on a new host (below) and start it. It resumes every job from
+   the restored state. A job still running is collected, terminated and settled as usual; a
+   job the watchdog already removed is reconciled from the provider's billing records.
+4. Rotate the controller's provider key and service tokens if the old host may be compromised.
+
+## Backup and Restore
+
+- `cgc admin backup --config admin-config.json /backups/controller-$(date +%F-%H%M).db`
+  writes a consistent copy of the live database (SQLite online backup, mode 600). It is safe
+  while the controller runs. [`deploy/systemd/cgc-backup.service`](../deploy/systemd/cgc-backup.service)
+  and `cgc-backup.timer` take one every 15 minutes. Copy backups off the host.
+- **Restore:** on the new host, install the same version, copy the administrator directory
+  (config, policy, keys, channel secret, watchdog token) and put the backup in place as the
+  `database` file. Remove any stale `-wal`/`-shm` files next to it, then start
+  `cgc serve` and `cgc supervisor run`.
+- Artifacts downloaded before the backup are not in it. Outputs still on a live pod are
+  downloaded again after the restore; outputs of a pod already gone are lost.
+- What happened since the backup: jobs submitted after it are unknown to the restored
+  controller. Their resources are orphans, which the supervisor and the watchdog remove.
+  Their reservations are lost with them, so check the provider's billing for that window.
 
 ## Emergency stop
 

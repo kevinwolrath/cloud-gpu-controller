@@ -43,16 +43,40 @@ Storage prices are **not** in the API. The administrator puts them in
 [examples/runpod-storage-rates.example.json](../../examples/runpod-storage-rates.example.json)).
 Rates older than `pricing.max_storage_rate_age_seconds` make estimates fail closed.
 
-## Credentials
+## Credentials (REQ-40)
 
-- API keys are sent as `Authorization: Bearer`. A key can be scoped when it is created,
-  and the API answers `403` when a key lacks a scope.
-- The controller and the supervisor use **separate keys**
-  (`api_key_file`, `supervisor_api_key_file`). The adapter in the `supervisor` role
-  refuses to create. Give the supervisor key the narrowest scopes RunPod offers that
-  still allow listing, terminating, deleting volumes and reading billing.
-- Key files must not be group- or world-writable, and are read only by administrator
-  processes.
+Verified against `runpod/docs` (commit `44e94b8`, read 2026-12-15): `get-started/api-keys.mdx`,
+`get-started/manage-accounts.mdx`, `api-reference-v2/openapi.json` and `pods/references/environment-variables.mdx`.
+No request was sent to RunPod.
+
+What RunPod actually offers:
+
+| Kind of key | What it can do | Fit |
+|---|---|---|
+| **All** | Everything the owner can do: create, terminate, billing. | The only self-serve option for the controller. |
+| **Restricted** | Per API (REST, GraphQL) and per Serverless endpoint: none, read or read/write. | Cannot narrow *which actions* a key may take on pods. There is **no terminate-only key**. |
+| **Read Only** | Reads only. | Lists and billing work. Terminate fails with `403`, so it **cannot** be the supervisor key. |
+| Enterprise custom roles | Per-resource Create/Delete permissions for organization members. A key acts with its owner's role. | The only way to stop the supervisor's key from creating. Needs an organization with custom roles. |
+
+- There is **no endpoint that reports a key's permissions**. `GET /v2/account` returns only
+  `{id, email}`. `cgc admin check-credentials` checks what can be checked with free
+  read-only calls: both keys valid (`401` otherwise), both can list pods and network volumes,
+  the controller can read billing, both belong to the same account. It **cannot** verify
+  create or terminate permission without creating a resource, and says so
+  (`write_permission_verifiable: false`). Like every RunPod call, it only runs with the
+  three live gates open.
+- `401` means the key is invalid or revoked; `403` means a valid key that lacks permission.
+  Both raise `AuthorizationError`. They are **never retried**: the job fails at once and a
+  critical alert says "lacks permission" (create) or names the resource the controller or
+  watchdog could not terminate.
+- The controller and the supervisor (and the watchdog) use **separate keys**
+  (`api_key_file`, `supervisor_api_key_file`). Because RunPod cannot make a key
+  terminate-only, the adapter itself refuses to create in the `supervisor` role. With an
+  organization, give the supervisor's owner a custom role without Create. Rotate the
+  supervisor key if the supervisor host is compromised.
+- Each pod also receives a pod-scoped `RUNPOD_API_KEY`. Its rights are not documented, so the
+  controller does not rely on it, and the pod agent removes it from the workload's environment.
+- Key files must not be group- or world-writable, and are read only by administrator processes.
 
 ## Lifecycle controls
 
@@ -70,8 +94,40 @@ Rates older than `pricing.max_storage_rate_age_seconds` make estimates fail clos
 | Reading auto-pay state | Not supported | Needs administrator confirmation (#7). |
 | Storage prices | Not in the API | Administrator-maintained file with staleness check. |
 | Billing finality | No explicit "final" flag | A statement is treated as final only once the pod is gone *and* `billing_settle_seconds` (default 3600) have passed since termination. No records at all is never treated as a zero cost. |
-| File transfer and workload start | **Not provided by the pod API** | `supports_workload_channel = False`: jobs are refused at submission, before anything is reserved or created. If a job ever reaches RUNNING without a channel, the scheduler fails it after 10 minutes instead of running to the deadline. A data channel for pods (for example a per-job transfer agent behind RunPod's HTTP proxy) is a prerequisite for #7. |
+| File transfer and workload start | Not in the pod API | Provided by the controller's own pod agent behind RunPod's HTTP proxy (below). Without `channel_secret_file`, RunPod jobs are refused at submission. |
 | Rate limits | Per-user `minute`/`hour`/`day` windows, `429` with `Retry-After` | Reads retry with capped backoff. Creates are never retried. |
+
+## Workload channel (REQ-37, REQ-38)
+
+RunPod has no API for copying files into a pod or starting a command in it. The controller ships
+its own small agent (`agent/pod_agent.py`, standard library only, Python 3.8 or later) in
+the create request and talks to it through RunPod's HTTP proxy.
+
+- **Create body.** `entrypoint: [agent_python, "-c", BOOTSTRAP]`, `cmd: []`, `ports: ["8000/http"]`,
+  `restarts: {policy: NEVER, terminateOnExit: true}` and `stopAt`. The agent travels
+  compressed in env `CGC_AGENT_CODE` with its SHA-256 in `CGC_AGENT_SHA256`. The bootstrap
+  refuses to start if the hash does not match. The whole body stays under RunPod's
+  102 400-byte limit. The image must contain `agent_python` (`python3` by default).
+- **Proxy.** `https://<podId>-8000.proxy.runpod.net`. HTTPS only, publicly reachable,
+  Cloudflare cuts requests at 100 seconds (`524`), so requests time out at 90 seconds and
+  transfers move in chunks (`transfer.chunk_bytes`).
+- **Authentication.** Every request carries `Bearer HMAC-SHA256(channel secret, pod name)`.
+  The secret never leaves the controller host; a token is good for one pod only. The agent
+  compares tokens in constant time.
+- **Inputs.** `PUT /v1/inputs?path=&offset=` appends a chunk at the offset the agent holds,
+  so an interrupted upload resumes where it stopped. `POST /v1/inputs/commit` checks size and
+  SHA-256 before publishing the file. A mismatch deletes the partial file (`422`). It is
+  re-uploaded at most `transfer.max_attempts` times, then the job fails without running.
+- **Start and status.** `POST /v1/start` runs the job's command (cwd `/job/work`, inputs in
+  `/job/inputs`, outputs in `/job/outputs`). `GET /v1/status` reports the exit code and a
+  manifest of outputs with sizes and SHA-256.
+- **Outputs and checkpoints.** `GET /v1/outputs?path=&offset=&length=` reads one chunk at a time, so an interrupted download resumes at the bytes already held.
+  Every file is checked against the manifest's SHA-256 before it is kept. Checkpoints are
+  retrieved the same way while the job runs.
+- **Lifetime.** The agent exits at the job deadline, at `start_by` if no workload has
+  started (the startup timeout), or on `POST /v1/shutdown` once outputs are collected.
+  `terminateOnExit` makes RunPod **terminate** the pod when the agent exits. That is a third
+  backstop besides the controller and the watchdog, and it does not depend on the controller host.
 
 ## Live mode
 

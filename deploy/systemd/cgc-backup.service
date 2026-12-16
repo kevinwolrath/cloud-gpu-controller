@@ -1,0 +1,18 @@
+# One consistent backup of the controller database (docs/operations.md "Backup and Restore").
+# Started by cgc-backup.timer. Copy /srv/cgc/backups off the host.
+[Unit]
+Description=cloud-gpu-controller database backup
+
+[Service]
+Type=oneshot
+User=cgc
+Group=cgc
+WorkingDirectory=/srv/cgc
+ExecStart=/bin/sh -c 'exec /srv/cgc/.venv/bin/cgc admin backup --config /srv/cgc/admin-config.json /srv/cgc/backups/controller-$(date +%%Y%%m%%dT%%H%%M%%S).db'
+ExecStartPost=/usr/bin/find /srv/cgc/backups -name 'controller-*.db' -mtime +7 -delete
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/srv/cgc
+UMask=0077
