@@ -1,0 +1,86 @@
+{
+  "ok": true,
+  "provider": "simulator",
+  "live_mode": false,
+  "cgc": "/tmp/claude-0/s/322473222205/scratchpad/smoke-install/venv/bin/cgc",
+  "installed_from": "fresh venv /tmp/claude-0/s/322473222205/scratchpad/smoke-install/venv",
+  "python": "3.12.3",
+  "platform": "linux",
+  "time_scale": 60,
+  "seconds": 34.9,
+  "checks": [
+    {
+      "name": "setup",
+      "ok": true,
+      "seconds": 0.8,
+      "detail": "admin dir /tmp/claude-0/s/322473222205/scratchpad/smoke-install/admin"
+    },
+    {
+      "name": "startup",
+      "ok": true,
+      "seconds": 1.52,
+      "detail": "version 0.1.0 at http://127.0.0.1:37405"
+    },
+    {
+      "name": "submission",
+      "ok": true,
+      "seconds": 0.75,
+      "detail": "job j5facf01ea6, estimate $0.170592"
+    },
+    {
+      "name": "execution",
+      "ok": true,
+      "seconds": 4.58,
+      "detail": "outcome succeeded, exit code 0"
+    },
+    {
+      "name": "status",
+      "ok": true,
+      "seconds": 0.47,
+      "detail": "CLI and API agree; log has every state"
+    },
+    {
+      "name": "artifact retrieval",
+      "ok": true,
+      "seconds": 0.24,
+      "detail": "result/digest.txt sha256 38d2bec5cb661f9e\u2026"
+    },
+    {
+      "name": "budget reconciliation",
+      "ok": true,
+      "seconds": 0.22,
+      "detail": "charged $0.013477 of a $0.170592 reservation; reservation released"
+    },
+    {
+      "name": "resource cleanup",
+      "ok": true,
+      "seconds": 0.22,
+      "detail": "no live resources, no orphans, no held reservations"
+    },
+    {
+      "name": "cancellation",
+      "ok": true,
+      "seconds": 3.26,
+      "detail": "cancelled while running; charged $0.005936"
+    },
+    {
+      "name": "emergency stop",
+      "ok": true,
+      "seconds": 9.1,
+      "detail": "running job stopped, submissions refused (423), agent refused (403), cleared by admin"
+    },
+    {
+      "name": "restart recovery",
+      "ok": true,
+      "seconds": 13.17,
+      "detail": "controller killed mid-job, restarted, job finished"
+    },
+    {
+      "name": "shutdown",
+      "ok": true,
+      "seconds": 0.61,
+      "detail": "exit codes {'serve': 0, 'supervisor': 0}"
+    }
+  ],
+  "workdir": "/tmp/claude-0/s/322473222205/scratchpad/smoke-install"
+}
