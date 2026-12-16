@@ -1,0 +1,28 @@
+ evidence/issue-2/README.md                      |  52 +++
+ evidence/issue-2/diffstat.txt                   |  17 +
+ evidence/issue-2/junit.xml                      |   1 +
+ evidence/issue-2/pytest.log                     | 111 +++++
+ evidence/issue-2/requirements.json              | 245 +++++++++++
+ src/cloud_gpu_controller/alerts.py              |  32 ++
+ src/cloud_gpu_controller/app.py                 |  44 +-
+ src/cloud_gpu_controller/budget.py              |  12 +-
+ src/cloud_gpu_controller/cli.py                 |  67 +++
+ src/cloud_gpu_controller/client.py              |   5 +-
+ src/cloud_gpu_controller/clock.py               |  43 ++
+ src/cloud_gpu_controller/config.py              |  15 +
+ src/cloud_gpu_controller/faults.py              |  47 ++
+ src/cloud_gpu_controller/jobs.py                | 190 +++++++++
+ src/cloud_gpu_controller/migrations.py          |  77 ++++
+ src/cloud_gpu_controller/paths.py               |  44 ++
+ src/cloud_gpu_controller/providers/base.py      |  46 ++
+ src/cloud_gpu_controller/providers/factory.py   |  52 +++
+ src/cloud_gpu_controller/providers/simulator.py | 404 ++++++++++++++++++
+ src/cloud_gpu_controller/routes.py              | 113 +++++
+ src/cloud_gpu_controller/scheduler.py           | 544 ++++++++++++++++++++++++
+ src/cloud_gpu_controller/service.py             |   9 +-
+ tests/__init__.py                               |   0
+ tests/acceptance/FROZEN.json                    |   1 +
+ tests/acceptance/test_issue3_lifecycle.py       | 356 ++++++++++++++++
+ tests/unit/helpers.py                           |  48 +++
+ tests/unit/test_inputs.py                       |  36 ++
+ 27 files changed, 2600 insertions(+), 11 deletions(-)

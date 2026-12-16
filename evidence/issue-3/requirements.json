@@ -1,0 +1,313 @@
+{
+  "issue": 3,
+  "generated_at": "2026-12-16T09:46:45Z",
+  "commit_tested": "d6d3cd17e08c19ed6e0596615fb3352bb825be1c",
+  "python": "3.12.3",
+  "platform": "Linux-6.18.44-fc-v2641-x86_64-with-glibc2.39",
+  "pytest_exit_code": 0,
+  "pytest_summary": "============================= 119 passed in 15.09s =============================",
+  "requirements": {
+    "REQ-01": [
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req01_cli_help_runs_as_module",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req01_console_script_installed_and_runs",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req01_ci_covers_windows_and_linux_clean_install",
+        "status": "PASSED",
+        "cases": "1"
+      }
+    ],
+    "REQ-02": [
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req02_valid_example_round_trips",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req02_unknown_fields_rejected",
+        "status": "PASSED",
+        "cases": "4"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req02_invalid_paths_rejected",
+        "status": "PASSED",
+        "cases": "15"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req02_nonpositive_limits_rejected",
+        "status": "PASSED",
+        "cases": "8"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req02_unsupported_versions_rejected",
+        "status": "PASSED",
+        "cases": "6"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req02_cli_validate_accepts_and_rejects",
+        "status": "PASSED",
+        "cases": "1"
+      }
+    ],
+    "REQ-03": [
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req03_handover_files_exist_and_links_resolve",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req03_checkpoint_is_machine_readable",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req03_tests_run_offline",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req03_ci_workflow_is_offline_and_unprivileged",
+        "status": "PASSED",
+        "cases": "1"
+      }
+    ],
+    "REQ-04": [
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req04_scanner_rejects_realistic_credentials",
+        "status": "PASSED",
+        "cases": "5"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req04_scanner_accepts_placeholders",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req04_cli_scan_fails_on_secret_and_passes_clean",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue1_foundation.py::test_req04_repository_contains_no_secrets",
+        "status": "PASSED",
+        "cases": "1"
+      }
+    ],
+    "REQ-05": [
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req05_concurrent_reservations_in_separate_processes",
+        "status": "PASSED",
+        "cases": "5"
+      },
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req05_many_threads_never_exceed_limit",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req05_project_and_global_limits_are_cumulative",
+        "status": "PASSED",
+        "cases": "1"
+      }
+    ],
+    "REQ-06": [
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req06_rate_above_policy_rejected",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req06_runtime_above_policy_rejected",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req06_more_than_one_gpu_rejected",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req06_within_policy_is_accepted_and_reserved",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req06_job_cap_and_project_budget_enforced",
+        "status": "PASSED",
+        "cases": "1"
+      }
+    ],
+    "REQ-07": [
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req07_retry_shares_deadline_and_reservation",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req07_same_key_different_spec_is_refused",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req07_restart_preserves_ledger",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req07_reservation_released_only_after_final_charges",
+        "status": "PASSED",
+        "cases": "1"
+      }
+    ],
+    "REQ-08": [
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req08_stale_gpu_price_fails_closed",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req08_stale_storage_rates_fail_closed",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req08_unknown_costs_fail_closed",
+        "status": "PASSED",
+        "cases": "4"
+      }
+    ],
+    "REQ-09": [
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req09_agent_cannot_alter_policy_or_approve_exceptions",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req09_no_response_exposes_provider_credentials",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req09_agent_cli_needs_no_credentials_and_is_refused_admin",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req09_policy_and_credential_files_must_be_admin_only",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req09_policy_rejects_unknown_fields_and_nonpositive_limits",
+        "status": "PASSED",
+        "cases": "1"
+      }
+    ],
+    "REQ-10": [
+      {
+        "test": "tests/acceptance/test_issue3_lifecycle.py::test_req10_deterministic_simulated_job_reaches_reconciled",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue3_lifecycle.py::test_req10_simulator_cannot_access_network",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue3_lifecycle.py::test_req10_cli_estimate_submit_status_logs_cancel",
+        "status": "PASSED",
+        "cases": "1"
+      }
+    ],
+    "REQ-11": [
+      {
+        "test": "tests/acceptance/test_issue3_lifecycle.py::test_req11_duplicate_submission_creates_one_job_and_one_instance",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue3_lifecycle.py::test_req11_ambiguous_create_that_succeeded_is_adopted",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue3_lifecycle.py::test_req11_ambiguous_create_that_failed_is_retried_only_after_confirmed_absence",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue3_lifecycle.py::test_req11_late_visible_resource_is_not_duplicated",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue3_lifecycle.py::test_req11_provider_side_duplicate_is_terminated_and_billed",
+        "status": "PASSED",
+        "cases": "1"
+      }
+    ],
+    "REQ-12": [
+      {
+        "test": "tests/acceptance/test_issue3_lifecycle.py::test_req12_crash_points_cover_every_transition",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue3_lifecycle.py::test_req12_injected_crash_recovers",
+        "status": "PASSED",
+        "cases": "13"
+      }
+    ],
+    "REQ-13": [
+      {
+        "test": "tests/acceptance/test_issue3_lifecycle.py::test_req13_reservation_held_until_billing_confirmed",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue3_lifecycle.py::test_req13_unconfirmed_termination_keeps_reservation",
+        "status": "PASSED",
+        "cases": "1"
+      }
+    ],
+    "REQ-33": [
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req33_persistent_storage_and_cache_disabled_by_default",
+        "status": "PASSED",
+        "cases": "2"
+      },
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req33_admin_approval_enables_exception_until_expiry",
+        "status": "PASSED",
+        "cases": "1"
+      }
+    ],
+    "REQ-34": [
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req34_estimate_includes_model_download_and_temporary_storage",
+        "status": "PASSED",
+        "cases": "1"
+      },
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req34_download_must_fit_temporary_storage",
+        "status": "PASSED",
+        "cases": "1"
+      }
+    ],
+    "REQ-35": [
+      {
+        "test": "tests/acceptance/test_issue2_budget.py::test_req35_unresolved_charges_keep_reservation",
+        "status": "PASSED",
+        "cases": "1"
+      }
+    ]
+  }
+}
