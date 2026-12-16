@@ -29,6 +29,8 @@ class RunPodConfig(StrictModel):
     base_url: str = "https://api.runpod.io"
     storage_rates_file: str | None = None
     cloud: Literal["SECURE", "COMMUNITY"] = "SECURE"
+    data_center_id: str | None = None
+    billing_settle_seconds: Annotated[StrictInt, Field(ge=0)] = 3600
 
 
 class ProviderConfig(StrictModel):

@@ -486,7 +486,7 @@ class Scheduler:
         now = self.clock()
         for row in rows:
             try:
-                statement = self.provider.billing(row["provider_id"], job.created_at, now)
+                statement = self.provider.billing(row["provider_id"], job.created_at, job.terminated_at or now)
             except ProviderError as exc:
                 self._note(job.job_id, "warning", f"billing unavailable: {exc}")
                 return False
