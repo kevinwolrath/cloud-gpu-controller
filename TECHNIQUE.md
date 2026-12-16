@@ -37,3 +37,4 @@ How work on this repository is done, so results stay comparable across agents.
 - Deadlines and reservations are never extended. Timeouts (startup, transfer) end the job inside the original window.
 - Nothing in `src/` may contain workload-specific logic (REQ-44 test); workloads live in `examples/`.
 - Code that runs inside a pod (`agent/pod_agent.py`) is standard library only and Python 3.8 compatible.
+- Application-level tests (`test_issue10_*`, `test_issue11_*`) drive the installed `cgc` in separate processes over HTTP. Never import the controller to drive a job there.

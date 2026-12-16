@@ -138,6 +138,28 @@ If the controller host is lost (with its database, supervisor and keys):
   controller. Their resources are orphans, which the supervisor and the watchdog remove.
   Their reservations are lost with them, so check the provider's billing for that window.
 
+## Pilot environment for an external agent
+
+`scripts/pilot_env.py` runs a complete, self-contained controller on the simulated provider
+for an independent agent to operate ([PILOT_GUIDE.md](../PILOT_GUIDE.md)):
+
+```bash
+python scripts/pilot_env.py up --dir ~/cgc-pilot          # loopback, port 8770, 60x simulated time
+python scripts/pilot_env.py status --dir ~/cgc-pilot
+python scripts/pilot_env.py down --dir ~/cgc-pilot        # revoke the pilot token, stop both processes
+```
+
+- `operator/` holds the admin config, policy, database, logs and the administrator token.
+  Keep it private.
+- `handout/` is everything the agent receives: `connection.json`, `pilot.token`,
+  `pilot.env`, the guide, an input file and the scenario jobs.
+- The pilot token has the `agent` role and only project `pilot`. Every `/v1/admin/` route
+  answers it with `403`. `pilot_env.py revoke` disables it at once.
+- `--host 0.0.0.0` exposes the controller to other machines **over plain HTTP**. Use it only
+  on a trusted network, or put a TLS proxy or an SSH tunnel in front.
+- The pilot policy (`pilot/policy.json`): project budget $3.00, global $5.00, one GPU at a
+  time, live mode off. Scenario files are in `pilot/scenarios/`.
+
 ## Emergency stop
 
 An emergency stop blocks all spending immediately. While it is set:

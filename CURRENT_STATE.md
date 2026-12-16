@@ -11,6 +11,8 @@ Updated at the end of every issue. See [checkpoints/CURRENT.json](checkpoints/CU
 | #5 | Independent supervisor and emergency stop | **done** | [evidence/issue-5](evidence/issue-5/README.md) |
 | #6 | Container workloads, artifacts and checkpoints | **done** | [evidence/issue-6](evidence/issue-6/README.md) |
 | #9 | RunPod remote execution and artifact transfer (prerequisite for #7) | **done** | [evidence/issue-9](evidence/issue-9/README.md) |
+| #10 | Stage 1: standalone application smoke test | **done** | [evidence/issue-10](evidence/issue-10/README.md) |
+| #11 | Stage 2: prepare independent AI pilot testing | **environment prepared; the pilot itself has not run** | [evidence/issue-11](evidence/issue-11/README.md) |
 | #7 | Controlled live benchmark and safety gate | **prepared; blocked: needs owner approval of live spend** | [examples/live-benchmark](examples/live-benchmark/README.md) |
 | #8 | Project integration, dashboard and public release | not started | — |
 
@@ -26,7 +28,9 @@ Updated at the end of every issue. See [checkpoints/CURRENT.json](checkpoints/CU
 - `runtime.py` (isolated Docker runtime), `transfer.py` (resumable, bounded, hash-verified transfers), job manifests and checkpoints. See [docs/job-spec.md](docs/job-spec.md).
 - `agent/pod_agent.py` (stdlib agent inside each RunPod pod) and `providers/runpod_channel.py` (its client over RunPod's HTTP proxy): uploads, start, status, downloads, shutdown. See [docs/providers/runpod.md](docs/providers/runpod.md#workload-channel-req-37-req-38).
 - `watchdog.py`: the independent watchdog (own host, database and key; deadlines registered before create, only shortened). `credcheck.py`: read-only credential check. `db.backup_database`. See [docs/operations.md](docs/operations.md).
-- CLI `cgc`: validate, secrets scan, estimate, submit, status, logs, cancel, budget, fetch, serve, admin ... (including emergency-stop, emergency-clear and alerts), supervisor run/status/emergency-stop/emergency-clear, watchdog run/status/emergency-stop/emergency-clear, admin backup/check-credentials/gen-secret
+- `scripts/smoke_app.py`: the application smoke test (separate processes, public CLI and API only; `--install` uses a fresh venv). The simulator clock runs on its own with `provider.simulator.time_scale`.
+- `scripts/pilot_env.py`, `pilot/` and [PILOT_GUIDE.md](PILOT_GUIDE.md): the pilot environment for an external agent (restricted token, handout, six scenarios).
+- CLI `cgc`: validate, secrets scan, estimate, submit, jobs, status, logs, manifest, whoami, cancel, budget, fetch, serve, admin ... (including emergency-stop, emergency-clear and alerts), supervisor run/status/emergency-stop/emergency-clear, watchdog run/status/emergency-stop/emergency-clear, admin backup/check-credentials/gen-secret/token-revoke
 
 Frozen-test amendments (test-code defects only, assertions unchanged) are logged in [tests/acceptance/AMENDMENTS.md](tests/acceptance/AMENDMENTS.md).
 
