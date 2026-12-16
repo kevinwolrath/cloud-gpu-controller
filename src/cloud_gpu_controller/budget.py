@@ -110,7 +110,13 @@ class BudgetService:
         return est
 
     # ----------------------------------------------------------------- authorisation
-    def authorize(self, spec: JobSpec | dict, idempotency_key: str) -> Authorization:
+    def authorize(self, spec: JobSpec | dict, idempotency_key: str,
+                  on_reserved: Callable[[sqlite3.Connection, Authorization], None] | None = None) -> Authorization:
+        """Check policy and prices, then atomically record the authorization and reservation.
+
+        ``on_reserved`` runs inside the same transaction (used to create the job row), so
+        a crash can never leave a reservation without its job.
+        """
         spec = spec if isinstance(spec, JobSpec) else JobSpec.model_validate(spec)
         if not idempotency_key or len(idempotency_key) > 200:
             raise ValueError("idempotency key must be 1-200 characters")
@@ -147,6 +153,10 @@ class BudgetService:
                     "INSERT INTO audit_log(actor, action, detail) VALUES ('budget', 'reserve', ?)",
                     (f'{{"job_id": "{job_id}", "total_micros": {est.total_micros}}}',),
                 )
+                if on_reserved is not None:
+                    created = self._load(conn, idempotency_key)
+                    assert created is not None
+                    on_reserved(conn, created)
         except sqlite3.IntegrityError:
             again = self.get_authorization(idempotency_key)
             if again is None:

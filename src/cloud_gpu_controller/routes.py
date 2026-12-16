@@ -103,3 +103,116 @@ def create_token(app: ControllerApp, request: Request) -> tuple[int, Any]:
     except (KeyError, ValueError) as exc:
         raise HttpError(400, f"invalid token request: {exc}") from exc
     return 201, {"name": body["name"], "token": token}
+
+
+# ----------------------------------------------------------------- jobs (agent routes, project-scoped)
+def _job_errors(fn):  # type: ignore[no-untyped-def]
+    from cloud_gpu_controller.budget import IdempotencyConflictError, PolicyViolationError
+    from cloud_gpu_controller.jobs import JobError, JobNotFoundError
+    from cloud_gpu_controller.ledger import BudgetExceededError
+    from cloud_gpu_controller.providers.base import PricingError, ProviderError
+
+    def wrapper(app: ControllerApp, request: Request) -> tuple[int, Any]:
+        try:
+            return fn(app, request)
+        except JobNotFoundError as exc:
+            raise HttpError(404, f"job not found: {exc}") from exc
+        except PolicyViolationError as exc:
+            raise HttpError(422, f"policy violation: {exc}") from exc
+        except BudgetExceededError as exc:
+            raise HttpError(402, f"budget exceeded: {exc}") from exc
+        except IdempotencyConflictError as exc:
+            raise HttpError(409, str(exc)) from exc
+        except PricingError as exc:
+            raise HttpError(503, f"pricing unavailable (failing closed): {exc}") from exc
+        except JobError as exc:
+            raise HttpError(400, str(exc)) from exc
+        except ProviderError as exc:
+            raise HttpError(503, f"provider unavailable: {exc}") from exc
+
+    wrapper.__name__ = fn.__name__
+    return wrapper
+
+
+def _spec_from(request: Request):  # type: ignore[no-untyped-def]
+    from cloud_gpu_controller.schema import JobSpec
+
+    body = request.body if isinstance(request.body, dict) else {}
+    if "spec" not in body:
+        raise HttpError(400, "body must contain 'spec'")
+    spec = JobSpec.model_validate(body["spec"])
+    require_project(request, spec.project)
+    return spec, body
+
+
+def _job_for(app: ControllerApp, request: Request):  # type: ignore[no-untyped-def]
+    job = app.jobs.get(request.params["job_id"])
+    require_project(request, job.project)
+    return job
+
+
+def _job_view(job) -> dict[str, Any]:  # type: ignore[no-untyped-def]
+    data = job.as_dict()
+    data["charged_usd"] = None if job.charged_micros is None else format_usd(job.charged_micros)
+    return data
+
+
+@router.add("POST", "/v1/estimate", "agent")
+@_job_errors
+def estimate(app: ControllerApp, request: Request) -> tuple[int, Any]:
+    spec, _ = _spec_from(request)
+    est = app.budget.estimate(spec)
+    return status_ok({
+        "total_usd": format_usd(est.total_micros), "hourly_rate_usd": format_usd(est.hourly_rate_micros),
+        "lines_usd": {k: format_usd(v) for k, v in est.lines().items()},
+        "billable_seconds": est.billable_seconds, "model_download_seconds": est.model_download_seconds,
+        "temporary_storage_gb": est.temporary_storage_gb,
+    })
+
+
+@router.add("POST", "/v1/jobs", "agent")
+@_job_errors
+def submit_job(app: ControllerApp, request: Request) -> tuple[int, Any]:
+    spec, body = _spec_from(request)
+    key = body.get("idempotency_key")
+    if not isinstance(key, str) or not key:
+        raise HttpError(400, "idempotency_key is required")
+    job = app.jobs.submit(spec, idempotency_key=f"{request.principal.name}:{key}" if request.principal else key)
+    return 201, _job_view(job)
+
+
+@router.add("GET", "/v1/jobs", "agent")
+def list_jobs(app: ControllerApp, request: Request) -> tuple[int, Any]:
+    assert request.principal is not None
+    return status_ok({"jobs": [_job_view(j) for j in app.jobs.list(list(request.principal.projects))]})
+
+
+@router.add("GET", "/v1/jobs/{job_id}", "agent")
+@_job_errors
+def get_job(app: ControllerApp, request: Request) -> tuple[int, Any]:
+    return status_ok(_job_view(_job_for(app, request)))
+
+
+@router.add("GET", "/v1/jobs/{job_id}/logs", "agent")
+@_job_errors
+def job_logs(app: ControllerApp, request: Request) -> tuple[int, Any]:
+    job = _job_for(app, request)
+    return status_ok({"job_id": job.job_id, "events": app.jobs.events(job.job_id)})
+
+
+@router.add("POST", "/v1/jobs/{job_id}/cancel", "agent")
+@_job_errors
+def cancel_job(app: ControllerApp, request: Request) -> tuple[int, Any]:
+    job = _job_for(app, request)
+    return status_ok(_job_view(app.jobs.cancel(job.job_id)))
+
+
+@router.add("PUT", "/v1/jobs/{job_id}/inputs", "agent", raw=True)
+@_job_errors
+def upload_input(app: ControllerApp, request: Request) -> tuple[int, Any]:
+    job = _job_for(app, request)
+    path = request.q("path")
+    if not path or not isinstance(request.body, bytes):
+        raise HttpError(400, "raw body and ?path= are required")
+    app.jobs.stage_input(job.job_id, path, request.body)
+    return status_ok({"job_id": job.job_id, "staged": path})

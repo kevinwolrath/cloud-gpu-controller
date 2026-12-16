@@ -115,6 +115,73 @@ def budget(server: ServerOpt = "http://127.0.0.1:8765", token: TokenOpt = "",
     _echo_json(_call(server, token, "GET", path))
 
 
+def _load_spec(path: Path) -> dict:
+    from cloud_gpu_controller.schema import load_job_spec
+
+    try:
+        return load_job_spec(path.read_text(encoding="utf-8")).model_dump(mode="json")
+    except ValidationError as exc:
+        typer.echo(f"invalid job spec: {exc}", err=True)
+        raise typer.Exit(code=2) from None
+
+
+@app.command()
+def estimate(path: Annotated[Path, typer.Argument(exists=True, dir_okay=False)],
+             server: ServerOpt = "http://127.0.0.1:8765", token: TokenOpt = "") -> None:
+    """Estimate the worst-case cost of a job (no reservation is made)."""
+    _echo_json(_call(server, token, "POST", "/v1/estimate", {"spec": _load_spec(path)}))
+
+
+@app.command()
+def submit(
+    path: Annotated[Path, typer.Argument(exists=True, dir_okay=False)],
+    idempotency_key: Annotated[str | None, typer.Option(help="Reuse to make retries safe. Default: hash of "
+                                                             "the spec and its inputs.")] = None,
+    inputs: Annotated[Path | None, typer.Option(help="Directory holding the declared input files.")] = None,
+    server: ServerOpt = "http://127.0.0.1:8765", token: TokenOpt = "",
+) -> None:
+    """Submit a job. Retrying with the same idempotency key never creates a second job."""
+    import hashlib
+    from urllib.parse import quote
+
+    spec = _load_spec(path)
+    key = idempotency_key or hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()
+    job = _call(server, token, "POST", "/v1/jobs", {"spec": spec, "idempotency_key": key})
+    assert isinstance(job, dict)
+    for item in spec.get("inputs", []):
+        if inputs is None:
+            typer.echo("error: the job declares inputs; pass --inputs DIR", err=True)
+            raise typer.Exit(code=2)
+        data = (inputs / item["path"]).read_bytes()
+        _call(server, token, "PUT", f"/v1/jobs/{job['job_id']}/inputs?path={quote(item['path'])}", data)
+    _echo_json(job)
+
+
+@app.command()
+def status(job_id: Annotated[str, typer.Argument()], server: ServerOpt = "http://127.0.0.1:8765",
+           token: TokenOpt = "") -> None:
+    """Show a job's state, outcome, deadline and charges."""
+    _echo_json(_call(server, token, "GET", f"/v1/jobs/{job_id}"))
+
+
+@app.command()
+def logs(job_id: Annotated[str, typer.Argument()], server: ServerOpt = "http://127.0.0.1:8765",
+         token: TokenOpt = "") -> None:
+    """Show a job's event log."""
+    payload = _call(server, token, "GET", f"/v1/jobs/{job_id}/logs")
+    assert isinstance(payload, dict)
+    for event in payload["events"]:
+        state = event.get("state") or ""
+        typer.echo(f"{event['at']}  {event['kind']:<10} {state:<12} {event.get('message', '')}")
+
+
+@app.command()
+def cancel(job_id: Annotated[str, typer.Argument()], server: ServerOpt = "http://127.0.0.1:8765",
+           token: TokenOpt = "") -> None:
+    """Request cancellation. The job still terminates and reconciles its charges."""
+    _echo_json(_call(server, token, "POST", f"/v1/jobs/{job_id}/cancel"))
+
+
 @app.command()
 def serve(config: ConfigOpt) -> None:
     """Run the controller service (administrator)."""

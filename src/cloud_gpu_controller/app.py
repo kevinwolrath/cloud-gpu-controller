@@ -13,8 +13,10 @@ from cloud_gpu_controller.budget import BudgetService
 from cloud_gpu_controller.config import ControllerConfig, load_config, resolve
 from cloud_gpu_controller.credentials import ProviderCredential
 from cloud_gpu_controller.db import Database, open_database
+from cloud_gpu_controller.jobs import JobService
 from cloud_gpu_controller.policy import PolicyStore
 from cloud_gpu_controller.pricing import PriceBook
+from cloud_gpu_controller.scheduler import Scheduler, SchedulerThread
 from cloud_gpu_controller.service import RunningServer
 from cloud_gpu_controller.tokens import Principal, TokenStore
 
@@ -30,6 +32,8 @@ class ControllerApp:
         self.runpod_credential = ProviderCredential(resolve(base_dir, rp.api_key_file or "runpod-api-key.missing"))
         self.budget = BudgetService(self.db, policy=self.policy_store.load, prices=self.price_book, clock=self.now)
         self._provider: Any = None
+        self.jobs = JobService(self.db, self.budget, resolve(base_dir, config.artifacts_dir), self.now)
+        self._scheduler: Scheduler | None = None
 
     @classmethod
     def from_config_file(cls, path: str | Path) -> ControllerApp:
@@ -41,9 +45,35 @@ class ControllerApp:
 
     # ----------------------------------------------------------------- time and prices
     def now(self) -> int:
-        provider = self._provider
-        clock = getattr(provider, "clock", None)
+        clock = getattr(self.provider, "clock", None)
         return int(clock.now()) if clock is not None else int(time.time())
+
+    @property
+    def scheduler(self) -> Scheduler:
+        if self._scheduler is None:
+            sc = self.config.scheduler
+            self._scheduler = Scheduler(
+                db=self.db, provider=self.provider, jobs=self.jobs, ledger=self.budget.ledger,
+                install_id=self.config.install_id, clock=self.now, max_create_attempts=sc.max_create_attempts,
+                teardown_grace_seconds=sc.teardown_grace_seconds, alert=self.alert,
+                provisioning_blocked=self.provisioning_blocked, termination_alert_after=sc.termination_alert_after,
+            )
+        return self._scheduler
+
+    def start_scheduler(self, poll_seconds: float | None = None) -> SchedulerThread:
+        return SchedulerThread(self.scheduler, poll_seconds or self.config.scheduler.poll_seconds,
+                               on_error=self.log_exception).start()
+
+    def provisioning_blocked(self) -> str | None:
+        """Reason new provisioning is blocked (emergency stop), or None."""
+        row = self.db.conn.execute("SELECT value FROM settings WHERE key = 'emergency_stop'").fetchone()
+        return None if row is None or row[0] == "" else row[0]
+
+    def alert(self, severity: str, message: str, detail: dict[str, Any]) -> None:
+        from cloud_gpu_controller.alerts import AlertSink
+
+        AlertSink(self.db, resolve(self.base_dir, self.config.alerts.file)).emit(severity, message, detail,
+                                                                                at=self.now())
 
     @property
     def provider(self) -> Any:
@@ -65,9 +95,13 @@ class ControllerApp:
                              self.config.service.port if port is None else port).start()
 
     def run_forever(self) -> None:
-        """Block the service process. Later issues run the scheduler loop here."""
-        while True:
-            time.sleep(3600)
+        """Run the scheduler loop in the foreground (the HTTP server runs in its own thread)."""
+        thread = self.start_scheduler()
+        try:
+            while True:
+                time.sleep(3600)
+        finally:
+            thread.stop()
 
     def redacted_config(self) -> dict[str, Any]:
         data = self.config.model_dump(mode="json")

@@ -43,6 +43,10 @@ class LiveModeDisabledError(ProviderError):
     """A live (billable) provider was requested while live mode is disabled."""
 
 
+class UnsupportedCapabilityError(ProviderError):
+    """The adapter cannot perform this operation for this provider."""
+
+
 class ResourceKind(StrEnum):
     INSTANCE = "instance"
     VOLUME = "volume"
@@ -114,6 +118,29 @@ class BillingStatement:
     covered_until: int
 
 
+@dataclass(frozen=True)
+class FileEntry:
+    path: str
+    sha256: str
+    size: int
+
+
+@dataclass(frozen=True)
+class WorkloadSpec:
+    command: tuple[str, ...]
+    env: tuple[tuple[str, str], ...]
+    outputs: tuple[str, ...]
+    checkpoint_dir: str | None = None
+
+
+@dataclass(frozen=True)
+class WorkloadStatus:
+    state: str                 # "not_started" | "running" | "exited"
+    exit_code: int | None
+    manifest: tuple[FileEntry, ...] = ()
+    log_tail: str = ""
+
+
 _NAME = re.compile(r"^cgc-([a-z0-9]{6,16})-")
 
 
@@ -165,3 +192,22 @@ class Provider(ABC):
 
     @abstractmethod
     def billing(self, provider_id: str, since: int, until: int) -> BillingStatement: ...
+
+    # Seconds after an ambiguous create during which listings may not yet show the resource.
+    consistency_seconds: int = 60
+
+    # ----------------------------------------------------------------- workload channel
+    # Moving files to and from a running instance and starting its workload. Adapters that
+    # cannot do this raise UnsupportedCapabilityError; the controller then fails the job
+    # safely (terminate, report missing outputs) instead of pretending to succeed.
+    def upload_file(self, provider_id: str, path: str, data: bytes) -> None:
+        raise UnsupportedCapabilityError(f"{self.name}: file upload is not supported")
+
+    def start_workload(self, provider_id: str, spec: WorkloadSpec) -> None:
+        raise UnsupportedCapabilityError(f"{self.name}: workload start is not supported")
+
+    def workload_status(self, provider_id: str) -> WorkloadStatus:
+        raise UnsupportedCapabilityError(f"{self.name}: workload status is not supported")
+
+    def read_file(self, provider_id: str, path: str, offset: int, length: int) -> bytes:
+        raise UnsupportedCapabilityError(f"{self.name}: file download is not supported")

@@ -31,11 +31,12 @@ class ServiceClient:
         return f"ServiceClient({self.base_url!r}, token=<redacted>)"
 
     def request(self, method: str, path: str, body: Any = None) -> tuple[int, Any]:
-        data = None if body is None else json.dumps(body).encode()
+        raw = isinstance(body, bytes)
+        data = body if raw else (None if body is None else json.dumps(body).encode())
         req = urllib.request.Request(self.base_url + path, data=data, method=method)  # noqa: S310
         req.add_header("Accept", "application/json")
         if data is not None:
-            req.add_header("Content-Type", "application/json")
+            req.add_header("Content-Type", "application/octet-stream" if raw else "application/json")
         if self._token:
             req.add_header("Authorization", f"Bearer {self._token}")
         try:

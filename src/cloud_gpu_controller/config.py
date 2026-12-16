@@ -14,6 +14,12 @@ from cloud_gpu_controller.schema import StrictModel
 class SimulatorConfig(StrictModel):
     state: str = "simulator.db"
     seed: StrictInt = 0
+    start_time: StrictInt | None = None
+    boot_seconds: Annotated[StrictInt, Field(ge=0)] = 60
+    billing_delay_seconds: Annotated[StrictInt, Field(ge=0)] = 300
+    consistency_seconds: Annotated[StrictInt, Field(ge=0)] = 60
+    default_workload_seconds: Annotated[StrictInt, Field(gt=0)] = 120
+    runtime: Literal["synthetic", "docker"] = "synthetic"
 
 
 class RunPodConfig(StrictModel):
@@ -43,6 +49,13 @@ class SupervisorConfig(StrictModel):
     orphan_grace_seconds: Annotated[StrictInt, Field(ge=0)] = 300
 
 
+class SchedulerConfig(StrictModel):
+    poll_seconds: Annotated[float, Field(gt=0, le=300)] = 5.0
+    max_create_attempts: Annotated[StrictInt, Field(ge=1, le=5)] = 2
+    teardown_grace_seconds: Annotated[StrictInt, Field(ge=0)] = 300
+    termination_alert_after: Annotated[StrictInt, Field(ge=1)] = 3
+
+
 class AlertConfig(StrictModel):
     file: str = "alerts.jsonl"
 
@@ -52,7 +65,9 @@ class ControllerConfig(StrictModel):
     install_id: Annotated[str, Field(pattern=r"^[a-z0-9]{6,16}$")]
     database: str
     policy: str
+    artifacts_dir: str = "artifacts"
     provider: ProviderConfig = ProviderConfig()
+    scheduler: SchedulerConfig = SchedulerConfig()
     service: ServiceConfig = ServiceConfig()
     supervisor: SupervisorConfig = SupervisorConfig()
     alerts: AlertConfig = AlertConfig()

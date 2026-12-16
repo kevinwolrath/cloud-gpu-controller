@@ -57,17 +57,18 @@ class Route:
     pattern: re.Pattern[str]
     role: str  # "public" | "agent" | "admin"
     handler: Handler
+    raw: bool = False
 
 
 class Router:
     def __init__(self) -> None:
         self.routes: list[Route] = []
 
-    def add(self, method: str, path: str, role: str) -> Callable[[Handler], Handler]:
+    def add(self, method: str, path: str, role: str, *, raw: bool = False) -> Callable[[Handler], Handler]:
         regex = re.compile("^" + re.sub(r"\{(\w+)\}", r"(?P<\1>[A-Za-z0-9_.-]+)", path) + "$")
 
         def decorator(fn: Handler) -> Handler:
-            self.routes.append(Route(method, regex, role, fn))
+            self.routes.append(Route(method, regex, role, fn, raw))
             return fn
 
         return decorator
@@ -122,7 +123,9 @@ def _handler_class(app: ControllerApp) -> type[BaseHTTPRequestHandler]:
                 length = int(self.headers.get("Content-Length") or 0)
                 if length > MAX_BODY_BYTES:
                     raise HttpError(413, "request body too large")
-                if length:
+                if length and route.raw:
+                    body = self.rfile.read(length)
+                elif length:
                     try:
                         body = json.loads(self.rfile.read(length))
                     except json.JSONDecodeError as exc:

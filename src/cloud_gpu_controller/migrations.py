@@ -77,4 +77,81 @@ MIGRATIONS: list[tuple[int, str, list[str]]] = [
             )""",
         ],
     ),
+    (
+        3,
+        "jobs",
+        [
+            """CREATE TABLE jobs (
+                job_id TEXT PRIMARY KEY,
+                idempotency_key TEXT NOT NULL UNIQUE,
+                project TEXT NOT NULL,
+                name TEXT NOT NULL,
+                spec_json TEXT NOT NULL,
+                state TEXT NOT NULL,
+                outcome TEXT NOT NULL DEFAULT 'pending',
+                deadline_at INTEGER NOT NULL,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                create_attempts INTEGER NOT NULL DEFAULT 0,
+                create_requested_at INTEGER,
+                resource_name TEXT,
+                provider_id TEXT,
+                volume_name TEXT,
+                volume_id TEXT,
+                workload_started INTEGER NOT NULL DEFAULT 0,
+                exit_code INTEGER,
+                cancel_requested INTEGER NOT NULL DEFAULT 0,
+                terminate_failures INTEGER NOT NULL DEFAULT 0,
+                terminated_at INTEGER,
+                charged_micros INTEGER,
+                missing_outputs TEXT NOT NULL DEFAULT '[]',
+                collected_outputs TEXT NOT NULL DEFAULT '[]',
+                error TEXT
+            )""",
+            "CREATE INDEX jobs_state ON jobs(state)",
+            """CREATE TABLE job_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                job_id TEXT NOT NULL REFERENCES jobs(job_id),
+                at INTEGER NOT NULL,
+                kind TEXT NOT NULL CHECK (kind IN ('transition', 'info', 'warning', 'error')),
+                state TEXT,
+                message TEXT NOT NULL DEFAULT ''
+            )""",
+            "CREATE INDEX job_events_job ON job_events(job_id, id)",
+            """CREATE TABLE job_resources (
+                provider_id TEXT PRIMARY KEY,
+                job_id TEXT NOT NULL REFERENCES jobs(job_id),
+                kind TEXT NOT NULL,
+                name TEXT NOT NULL,
+                first_seen_at INTEGER NOT NULL,
+                gone_at INTEGER,
+                retained INTEGER NOT NULL DEFAULT 0,
+                billed_micros INTEGER NOT NULL DEFAULT 0,
+                billing_final INTEGER NOT NULL DEFAULT 0
+            )""",
+            "CREATE INDEX job_resources_job ON job_resources(job_id)",
+            """CREATE TABLE job_inputs (
+                job_id TEXT NOT NULL REFERENCES jobs(job_id),
+                path TEXT NOT NULL,
+                sha256 TEXT NOT NULL,
+                size INTEGER NOT NULL,
+                staged_at INTEGER NOT NULL,
+                PRIMARY KEY (job_id, path)
+            )""",
+        ],
+    ),
+    (
+        4,
+        "alerts",
+        [
+            """CREATE TABLE alerts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                at INTEGER NOT NULL,
+                severity TEXT NOT NULL,
+                message TEXT NOT NULL,
+                detail TEXT NOT NULL DEFAULT '{}',
+                acknowledged INTEGER NOT NULL DEFAULT 0
+            )""",
+        ],
+    ),
 ]
