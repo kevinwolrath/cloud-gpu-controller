@@ -1,0 +1,69 @@
+"""Administrator configuration (`admin-config.json`). Never committed; see .gitignore."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import Field, StrictBool, StrictInt
+
+from cloud_gpu_controller.schema import StrictModel
+
+
+class SimulatorConfig(StrictModel):
+    state: str = "simulator.db"
+    seed: StrictInt = 0
+
+
+class RunPodConfig(StrictModel):
+    api_key_file: str | None = None
+    supervisor_api_key_file: str | None = None
+    live_enabled: StrictBool = False
+    base_url: str = "https://api.runpod.io"
+    storage_rates_file: str | None = None
+    cloud: Literal["SECURE", "COMMUNITY"] = "SECURE"
+
+
+class ProviderConfig(StrictModel):
+    kind: Literal["simulator", "runpod"] = "simulator"
+    simulator: SimulatorConfig = SimulatorConfig()
+    runpod: RunPodConfig = RunPodConfig()
+
+
+class ServiceConfig(StrictModel):
+    host: str = "127.0.0.1"
+    port: Annotated[StrictInt, Field(ge=0, le=65535)] = 8765
+
+
+class SupervisorConfig(StrictModel):
+    poll_seconds: Annotated[float, Field(gt=0, le=300)] = 5.0
+    lease_seconds: Annotated[StrictInt, Field(gt=0, le=3600)] = 30
+    termination_retry_limit: Annotated[StrictInt, Field(gt=0)] = 5
+    orphan_grace_seconds: Annotated[StrictInt, Field(ge=0)] = 300
+
+
+class AlertConfig(StrictModel):
+    file: str = "alerts.jsonl"
+
+
+class ControllerConfig(StrictModel):
+    schema_version: Literal[1]
+    install_id: Annotated[str, Field(pattern=r"^[a-z0-9]{6,16}$")]
+    database: str
+    policy: str
+    provider: ProviderConfig = ProviderConfig()
+    service: ServiceConfig = ServiceConfig()
+    supervisor: SupervisorConfig = SupervisorConfig()
+    alerts: AlertConfig = AlertConfig()
+
+
+def resolve(base: Path, value: str) -> Path:
+    path = Path(value)
+    return path if path.is_absolute() else (base / path)
+
+
+def load_config(path: str | Path) -> tuple[ControllerConfig, Path]:
+    path = Path(path).resolve()
+    config = ControllerConfig.model_validate(json.loads(path.read_text(encoding="utf-8")))
+    return config, path.parent

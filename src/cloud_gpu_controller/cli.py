@@ -16,8 +16,36 @@ app = typer.Typer(no_args_is_help=True, add_completion=False,
                   help="Budget-enforcing controller for disposable cloud GPU jobs.")
 secrets_app = typer.Typer(no_args_is_help=True, help="Secret scanning.")
 db_app = typer.Typer(no_args_is_help=True, help="Controller database maintenance (administrator).")
+admin_app = typer.Typer(no_args_is_help=True, help="Administrator commands.")
 app.add_typer(secrets_app, name="secrets")
 app.add_typer(db_app, name="db")
+app.add_typer(admin_app, name="admin")
+
+ServerOpt = Annotated[str, typer.Option("--server", envvar="CGC_SERVER", help="Controller service URL.")]
+TokenOpt = Annotated[str, typer.Option("--token", envvar="CGC_TOKEN", help="Bearer token.", show_default=False)]
+ConfigOpt = Annotated[Path, typer.Option("--config", envvar="CGC_ADMIN_CONFIG", exists=True, dir_okay=False,
+                                         help="Administrator config file (admin-config.json).")]
+
+
+def _client(server: str, token: str):  # type: ignore[no-untyped-def]
+    from cloud_gpu_controller.client import ServiceClient
+
+    return ServiceClient(server, token)
+
+
+def _call(server: str, token: str, method: str, path: str, body: object = None) -> object:
+    from cloud_gpu_controller.client import ServiceError
+
+    try:
+        return _client(server, token).call(method, path, body)
+    except ServiceError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        if isinstance(exc.payload, dict) and exc.payload.get("details"):
+            typer.echo(json.dumps(exc.payload["details"], indent=2), err=True)
+        raise typer.Exit(code=1) from None
+    except OSError as exc:
+        typer.echo(f"error: cannot reach controller at {server}: {exc}", err=True)
+        raise typer.Exit(code=1) from None
 
 
 def _echo_json(data: object) -> None:
@@ -77,6 +105,79 @@ def db_migrate(path: Annotated[Path, typer.Argument(help="SQLite database path."
 
     version_now = Database(path).migrate()
     typer.echo(f"schema version {version_now}")
+
+
+@app.command()
+def budget(server: ServerOpt = "http://127.0.0.1:8765", token: TokenOpt = "",
+           project: Annotated[str | None, typer.Option(help="Limit to one project.")] = None) -> None:
+    """Show budget limits and committed spend for your projects."""
+    path = "/v1/budget" + (f"?project={project}" if project else "")
+    _echo_json(_call(server, token, "GET", path))
+
+
+@app.command()
+def serve(config: ConfigOpt) -> None:
+    """Run the controller service (administrator)."""
+    from cloud_gpu_controller.app import ControllerApp
+
+    controller = ControllerApp.from_config_file(config)
+    server = controller.serve()
+    typer.echo(f"controller listening on {server.url}")
+    try:
+        controller.run_forever()
+    finally:
+        server.shutdown()
+
+
+@admin_app.command("init")
+def admin_init(config: ConfigOpt, name: Annotated[str, typer.Option(help="Admin token name.")] = "admin") -> None:
+    """Create the database and print a new administrator token (shown once)."""
+    from cloud_gpu_controller.app import ControllerApp
+
+    controller = ControllerApp.from_config_file(config)
+    controller.policy_store.load()  # validates policy and file permissions
+    token = controller.tokens.create(name, role="admin", projects=["*"])
+    typer.echo(token)
+
+
+@admin_app.command("token-create")
+def admin_token_create(
+    config: ConfigOpt,
+    name: Annotated[str, typer.Option()],
+    role: Annotated[str, typer.Option()] = "agent",
+    project: Annotated[list[str] | None, typer.Option(help="Project scope (repeatable).")] = None,
+) -> None:
+    """Mint a token directly in the controller database (administrator file access)."""
+    from cloud_gpu_controller.app import ControllerApp
+
+    controller = ControllerApp.from_config_file(config)
+    typer.echo(controller.tokens.create(name, role=role, projects=list(project or [])))
+
+
+@admin_app.command("policy-set")
+def admin_policy_set(path: Annotated[Path, typer.Argument(exists=True, dir_okay=False)],
+                     server: ServerOpt = "http://127.0.0.1:8765", token: TokenOpt = "") -> None:
+    """Replace the policy through the service (needs an administrator token)."""
+    body = json.loads(path.read_text(encoding="utf-8"))
+    _echo_json(_call(server, token, "PUT", "/v1/admin/policy", body))
+
+
+@admin_app.command("policy-show")
+def admin_policy_show(server: ServerOpt = "http://127.0.0.1:8765", token: TokenOpt = "") -> None:
+    """Show the active policy (administrator)."""
+    _echo_json(_call(server, token, "GET", "/v1/admin/policy"))
+
+
+@admin_app.command("approve")
+def admin_approve(
+    project: Annotated[str, typer.Option()],
+    kind: Annotated[str, typer.Option(help="persistent_storage | persistent_model_cache")],
+    expires_at: Annotated[int, typer.Option(help="Expiry, epoch seconds.")],
+    server: ServerOpt = "http://127.0.0.1:8765", token: TokenOpt = "",
+) -> None:
+    """Approve a storage exception for a project until a deadline (administrator)."""
+    _echo_json(_call(server, token, "POST", "/v1/admin/approvals",
+                     {"project": project, "kind": kind, "expires_at": expires_at}))
 
 
 def main() -> None:
