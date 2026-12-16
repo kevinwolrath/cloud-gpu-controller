@@ -7,6 +7,7 @@ are append-only: never edit a released migration, add a new one.
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import threading
 import time
@@ -110,3 +111,23 @@ def open_database(path: str | Path) -> Database:
     db = Database(path)
     db.migrate()
     return db
+
+
+def backup_database(db: Database, dest: str | Path) -> Path:
+    """Consistent online copy of a live database (SQLite backup API; WAL contents included).
+
+    Written to a temporary file next to ``dest`` and renamed, so a crash never leaves a
+    half-written backup in place. The copy is readable by its owner only."""
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(dest.name + ".tmp")
+    tmp.unlink(missing_ok=True)
+    target = sqlite3.connect(str(tmp))
+    try:
+        db.conn.backup(target)
+    finally:
+        target.close()
+    if os.name == "posix":
+        tmp.chmod(0o600)
+    os.replace(tmp, dest)
+    return dest

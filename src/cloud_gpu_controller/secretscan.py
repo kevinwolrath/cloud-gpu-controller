@@ -59,6 +59,10 @@ def scan_text(text: str, *, source: str = "<text>") -> list[Finding]:
                         continue
                     if not (re.search(r"[A-Za-z]", secret) and re.search(r"[0-9]", secret)):
                         continue
+                elif rule != "private-key" and _entropy(secret) < 3.0:
+                    # Provider-prefixed but mostly one repeated filler character (test
+                    # fixtures such as "rpa_NAME000..."): real keys are random, ~5 bits/char.
+                    continue
                 findings.append(Finding(source, lineno, rule, len(secret)))
     return findings
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import secrets
 import sqlite3
 from collections.abc import Callable
@@ -130,14 +131,16 @@ class BudgetService:
         self.check_policy(spec, policy, now)
         est = estimate_job(spec, policy, self._prices(), now)
         self.check_rates(spec, policy, est)
-        deadline = now + (spec.limits.max_runtime_minutes + policy.overhead.provisioning_minutes) * 60
-        deadline += est.model_download_seconds
+        # The deadline window holds every phase except cleanup, so nothing a job does before
+        # its deadline is outside the reservation; cleanup after it is priced separately.
+        deadline = now + est.window_seconds
         job_id = new_job_id()
         try:
             with self.db.transaction() as conn:
                 again = self._load(conn, idempotency_key)
                 if again is not None:
                     return self._check_same(again, digest)
+                self._check_concurrency(conn, spec, policy)
                 conn.execute(
                     "INSERT INTO authorizations(idempotency_key, job_id, project, spec_hash, spec_json, deadline_at,"
                     " created_at, total_micros, model_cache_micros) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -165,6 +168,20 @@ class BudgetService:
         found = self.get_authorization(idempotency_key)
         assert found is not None
         return Authorization(**{**found.__dict__, "created": True})
+
+    @staticmethod
+    def _check_concurrency(conn: sqlite3.Connection, spec: JobSpec, policy: Policy) -> None:
+        """Checked inside the reservation transaction, so two submissions cannot both pass."""
+        limit = policy.limits.max_concurrent_gpus
+        if limit is None:
+            return
+        in_use = 0
+        for row in conn.execute("SELECT spec_json FROM jobs WHERE state IN "
+                                "('RESERVED', 'PROVISIONING', 'RUNNING', 'COLLECTING', 'TERMINATING')"):
+            in_use += int(json.loads(row["spec_json"])["resources"]["gpu_count"])
+        if in_use + spec.resources.gpu_count > limit:
+            raise PolicyViolationError(f"policy max_concurrent_gpus {limit} reached ({in_use} GPU(s) in use); "
+                                       "submit again when a job has finished")
 
     def _check_same(self, auth: Authorization, digest: str) -> Authorization:
         if spec_hash(auth.spec) != digest:

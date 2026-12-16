@@ -35,6 +35,7 @@ class PolicyLimits(StrictModel):
     max_hourly_rate_usd: PositiveUsd
     max_runtime_minutes: PositiveInt
     max_gpus_per_job: PositiveInt
+    max_concurrent_gpus: PositiveInt | None = None  # across all active jobs; None: no limit
 
     @field_validator("max_hourly_rate_usd", mode="before")
     @classmethod
@@ -70,6 +71,14 @@ class OverheadPolicy(StrictModel):
     teardown_minutes: NonNegativeInt
     model_download_mbps: PositiveInt
     safety_margin_percent: Annotated[NonNegativeInt, Field(le=100)]
+    # Image pull and container start after the instance is allocated.
+    container_start_minutes: NonNegativeInt = 0
+    # Input upload and output download rate. When set, transfer time also extends the job's
+    # deadline window; when unset, transfers are priced at model_download_mbps but must fit
+    # inside the runtime window.
+    transfer_mbps: PositiveInt | None = None
+    # Output size priced for jobs that do not declare limits.max_output_mb.
+    default_output_mb: NonNegativeInt = 0
 
 
 class StoragePolicy(StrictModel):

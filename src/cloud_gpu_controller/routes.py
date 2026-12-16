@@ -209,6 +209,7 @@ def estimate(app: ControllerApp, request: Request) -> tuple[int, Any]:
         "lines_usd": {k: format_usd(v) for k, v in est.lines().items()},
         "billable_seconds": est.billable_seconds, "model_download_seconds": est.model_download_seconds,
         "temporary_storage_gb": est.temporary_storage_gb, "model_cache_usd": format_usd(est.model_cache_micros),
+        "phase_seconds": est.phases(), "deadline_window_seconds": est.window_seconds,
     })
 
 

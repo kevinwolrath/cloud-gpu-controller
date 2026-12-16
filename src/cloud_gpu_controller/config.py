@@ -36,6 +36,11 @@ class RunPodConfig(StrictModel):
     cloud: Literal["SECURE", "COMMUNITY"] = "SECURE"
     data_center_id: str | None = None
     billing_settle_seconds: Annotated[StrictInt, Field(ge=0)] = 3600
+    # Workload channel (pod agent behind RunPod's HTTP proxy). Without a channel secret,
+    # RunPod jobs are refused at submission. The secret file is administrator-only.
+    channel_secret_file: str | None = None
+    agent_python: Annotated[str, Field(min_length=1, max_length=4096)] = "python3"
+    agent_port: Annotated[StrictInt, Field(ge=1024, le=65535)] = 8000
 
 
 class ProviderConfig(StrictModel):
@@ -61,6 +66,9 @@ class SchedulerConfig(StrictModel):
     max_create_attempts: Annotated[StrictInt, Field(ge=1, le=5)] = 2
     teardown_grace_seconds: Annotated[StrictInt, Field(ge=0)] = 300
     termination_alert_after: Annotated[StrictInt, Field(ge=1)] = 3
+    # From the provisioning request until the workload has started (instance boot, image
+    # pull, agent start, input upload). Always capped by the job's own deadline.
+    startup_timeout_seconds: Annotated[StrictInt, Field(gt=0, le=86400)] = 600
 
 
 class TransferConfig(StrictModel):
@@ -69,6 +77,22 @@ class TransferConfig(StrictModel):
     max_total_output_bytes: Annotated[StrictInt, Field(gt=0)] = 8 * 1024 ** 3
     max_files: Annotated[StrictInt, Field(gt=0, le=100_000)] = 1000
     max_attempts: Annotated[StrictInt, Field(ge=1, le=10)] = 2
+
+
+class WatchdogConfig(StrictModel):
+    """Independent watchdog (see docs/operations.md).
+
+    On the controller host: ``url`` and ``token_file`` of the watchdog; with ``required``,
+    nothing is provisioned unless the watchdog has durably registered the job's deadline.
+    On the watchdog host: ``listen_host``/``listen_port`` and the same ``token_file``."""
+
+    url: str | None = None
+    token_file: str | None = None
+    required: StrictBool = False
+    timeout_seconds: Annotated[float, Field(gt=0, le=60)] = 10.0
+    listen_host: str = "127.0.0.1"
+    listen_port: Annotated[StrictInt, Field(ge=0, le=65535)] = 8766
+    release_grace_seconds: Annotated[StrictInt, Field(ge=0)] = 600
 
 
 class AlertConfig(StrictModel):
@@ -87,6 +111,7 @@ class ControllerConfig(StrictModel):
     supervisor: SupervisorConfig = SupervisorConfig()
     transfer: TransferConfig = TransferConfig()
     alerts: AlertConfig = AlertConfig()
+    watchdog: WatchdogConfig = WatchdogConfig()
 
 
 def resolve(base: Path, value: str) -> Path:

@@ -62,9 +62,50 @@ class ControllerApp:
                 teardown_grace_seconds=sc.teardown_grace_seconds, alert=self.alert,
                 provisioning_blocked=self.provisioning_blocked, termination_alert_after=sc.termination_alert_after,
                 retention_allowed=lambda project: self.budget.approval_active(project, "persistent_storage"),
-                transfer_limits=self.transfer_limits(),
+                transfer_limits=self.transfer_limits(), workload_start_timeout_seconds=sc.startup_timeout_seconds,
+                register_job=self._register_with_watchdog, release_job=self._release_from_watchdog,
             )
         return self._scheduler
+
+    # ----------------------------------------------------------------- independent watchdog
+    @property
+    def watchdog_client(self) -> Any:
+        """Client for the independent watchdog, or None when none is configured."""
+        wd = self.config.watchdog
+        if wd.url is None:
+            return None
+        if getattr(self, "_watchdog_client", None) is None:
+            from cloud_gpu_controller.watchdog import WatchdogClient
+
+            token = ProviderCredential(resolve(self.base_dir, wd.token_file or "watchdog.token.missing")).reveal()
+            self._watchdog_client = WatchdogClient(wd.url, token, timeout=wd.timeout_seconds)
+        return self._watchdog_client
+
+    def _register_with_watchdog(self, job: Any) -> None:
+        client = self.watchdog_client
+        if client is None:
+            if self.config.watchdog.required:
+                raise RuntimeError("watchdog.required is set but no watchdog.url is configured")
+            return
+        spec = self.jobs.spec(job.job_id)
+        retain = spec.storage.persistent and self.budget.approval_active(spec.project, "persistent_storage")
+        client.register(job.job_id, job.deadline_at, retain_volumes=retain)
+
+    def _release_from_watchdog(self, job_id: str) -> None:
+        client = self.watchdog_client
+        if client is not None:
+            client.release(job_id)
+
+    def use_provider(self, provider: Any) -> None:
+        """Use an already-built provider (tests, or a provider built with custom transports)."""
+        self._provider = provider
+        self._scheduler = None
+
+    def alerts(self, unacknowledged_only: bool = False) -> list[dict[str, Any]]:
+        from cloud_gpu_controller.alerts import AlertSink
+
+        return AlertSink(self.db, resolve(self.base_dir, self.config.alerts.file)).list(
+            unacknowledged_only=unacknowledged_only)
 
     def transfer_limits(self) -> TransferLimits:
         t = self.config.transfer
@@ -79,8 +120,17 @@ class ControllerApp:
         leases = LeaseStore(self.db)
         holder = f"{socket.gethostname()}:{os.getpid()}"
         heartbeat_seconds = max(30.0, poll * 6)
-        return SchedulerThread(self.scheduler, poll, on_error=self.log_exception,
-                               on_round=lambda: leases.heartbeat(CONTROLLER, holder, heartbeat_seconds)).start()
+
+        def on_round() -> None:
+            leases.heartbeat(CONTROLLER, holder, heartbeat_seconds)
+            client = self.watchdog_client
+            if client is not None:
+                try:
+                    client.heartbeat(holder)
+                except Exception as exc:  # noqa: BLE001 - the watchdog alerts on a missing heartbeat itself
+                    self.log_exception(exc)
+
+        return SchedulerThread(self.scheduler, poll, on_error=self.log_exception, on_round=on_round).start()
 
     def provisioning_blocked(self) -> str | None:
         """Reason new provisioning is blocked (emergency stop), or None."""

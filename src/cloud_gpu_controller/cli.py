@@ -23,6 +23,9 @@ app.add_typer(secrets_app, name="secrets")
 app.add_typer(db_app, name="db")
 app.add_typer(admin_app, name="admin")
 app.add_typer(supervisor_app, name="supervisor")
+watchdog_app = typer.Typer(no_args_is_help=True,
+                           help="Independent watchdog: runs on a separate host with its own database and key.")
+app.add_typer(watchdog_app, name="watchdog")
 
 ServerOpt = Annotated[str, typer.Option("--server", envvar="CGC_SERVER", help="Controller service URL.")]
 TokenOpt = Annotated[str, typer.Option("--token", envvar="CGC_TOKEN", help="Bearer token.", show_default=False)]
@@ -300,6 +303,74 @@ def admin_alerts(server: ServerOpt = "http://127.0.0.1:8765", token: TokenOpt = 
     _echo_json(_call(server, token, "GET", "/v1/admin/alerts"))
 
 
+@admin_app.command("backup")
+def admin_backup(config: ConfigOpt,
+                 dest: Annotated[Path, typer.Argument(dir_okay=False, help="Backup file to write (mode 600).")],
+                 ) -> None:
+    """Write a consistent online copy of the controller database (SQLite backup API)."""
+    from cloud_gpu_controller.config import load_config, resolve
+    from cloud_gpu_controller.db import backup_database, open_database
+
+    cfg, base = load_config(config)
+    db = open_database(resolve(base, cfg.database))
+    try:
+        backup_database(db, dest)
+    finally:
+        db.close()
+    typer.echo(f"backup written to {dest}")
+
+
+@admin_app.command("check-credentials")
+def admin_check_credentials(config: ConfigOpt) -> None:
+    """Check the controller and supervisor provider keys with read-only calls (REQ-40).
+
+    Write and terminate permissions cannot be verified without creating a resource; the
+    report says so. Exit status 1 when a problem was found."""
+    from cloud_gpu_controller.config import load_config, resolve
+    from cloud_gpu_controller.credcheck import check_credentials
+    from cloud_gpu_controller.policy import PolicyStore
+    from cloud_gpu_controller.providers.factory import build_provider
+
+    cfg, base = load_config(config)
+    store = PolicyStore(resolve(base, cfg.policy))
+    try:
+        controller = build_provider(cfg, base, store, role="controller")
+        supervisor = build_provider(cfg, base, store, role="supervisor")
+    except Exception as exc:  # noqa: BLE001 - report configuration problems plainly
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(1) from None
+    if not hasattr(controller, "verify_credentials"):
+        typer.echo(f"provider {cfg.provider.kind!r} has no credentials to check")
+        return
+    report = check_credentials(controller, supervisor)
+    _echo_json(report)
+    if not report["ok"]:
+        raise typer.Exit(1)
+
+
+@admin_app.command("gen-secret")
+def admin_gen_secret(path: Annotated[Path, typer.Argument(dir_okay=False, help="File to create (mode 600).")],
+                     force: Annotated[bool, typer.Option("--force", help="Overwrite an existing file.")] = False
+                     ) -> None:
+    """Create a random secret file: the workload channel secret or the watchdog token."""
+    import os
+    import secrets
+
+    if path.exists() and not force:
+        typer.echo(f"error: {path} exists (use --force to replace it)", err=True)
+        raise typer.Exit(2)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o600)
+    with os.fdopen(fd, "w", encoding="ascii") as fh:
+        fh.write(secrets.token_hex(32))
+    try:
+        os.chmod(path, 0o600)
+    except OSError:  # pragma: no cover - Windows
+        pass
+    typer.echo(f"secret written to {path}")
+
+
 # ----------------------------------------------------------------- supervisor (runs on the server host)
 def _supervisor(config: Path):  # type: ignore[no-untyped-def]
     from cloud_gpu_controller.supervisor import SupervisorApp
@@ -363,6 +434,70 @@ def supervisor_emergency_clear(config: ConfigOpt) -> None:
     from cloud_gpu_controller.emergency import clear_emergency_stop
 
     clear_emergency_stop(_supervisor(config).db, actor="supervisor-cli")
+    typer.echo("emergency stop cleared")
+
+
+# ----------------------------------------------------------------- watchdog (runs on its own host)
+def _watchdog(config: Path):  # type: ignore[no-untyped-def]
+    from cloud_gpu_controller.watchdog import WatchdogApp
+
+    return WatchdogApp.from_config_file(config)
+
+
+@watchdog_app.command("run")
+def watchdog_run(config: ConfigOpt,
+                 once: Annotated[bool, typer.Option("--once", help="Run one enforcement round and exit.")] = False
+                 ) -> None:
+    """Serve registrations and enforce registered deadlines with the watchdog's own key."""
+    import signal
+    import threading
+    import traceback
+
+    from cloud_gpu_controller.supervisor import dumps
+
+    wd = _watchdog(config)
+    if once:
+        report = wd.run_once()
+        typer.echo("another watchdog holds the lease; nothing done" if report is None else dumps(report.as_dict()))
+        return
+    stop = threading.Event()
+    for name in ("SIGTERM", "SIGINT", "SIGBREAK"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda *_: stop.set())
+    typer.echo(f"watchdog {wd.holder} listening on {wd.config.watchdog.listen_host}:{wd.config.watchdog.listen_port}")
+    wd.run_forever(stop, on_error=lambda exc: traceback.print_exception(type(exc), exc, exc.__traceback__,
+                                                                       file=sys.stderr))
+
+
+@watchdog_app.command("status")
+def watchdog_status(config: ConfigOpt) -> None:
+    """Show the emergency stop, lease, registered jobs, controller heartbeat and unresolved resources."""
+    from cloud_gpu_controller.supervisor import dumps
+
+    typer.echo(dumps(_watchdog(config).status()))
+
+
+@watchdog_app.command("emergency-stop")
+def watchdog_emergency_stop(config: ConfigOpt, reason: Annotated[str, typer.Option()]) -> None:
+    """Terminate every resource of this installation at the next round, registered or not."""
+    from cloud_gpu_controller.emergency import set_emergency_stop
+
+    wd = _watchdog(config)
+    try:
+        set_emergency_stop(wd.db, reason, actor="watchdog-cli")
+    except ValueError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    wd.alert("critical", f"emergency stop set on the watchdog host: {reason.strip()}", {"reason": reason.strip()})
+    typer.echo(f"emergency stop active: {reason.strip()}")
+
+
+@watchdog_app.command("emergency-clear")
+def watchdog_emergency_clear(config: ConfigOpt) -> None:
+    """Lift the watchdog's emergency stop."""
+    from cloud_gpu_controller.emergency import clear_emergency_stop
+
+    clear_emergency_stop(_watchdog(config).db, actor="watchdog-cli")
     typer.echo("emergency stop cleared")
 
 

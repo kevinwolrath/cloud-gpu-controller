@@ -22,7 +22,12 @@ from pathlib import Path
 
 from cloud_gpu_controller.db import Database
 from cloud_gpu_controller.paths import UnsafePathError, safe_join
-from cloud_gpu_controller.providers.base import FileEntry, Provider, ProviderUnavailableError
+from cloud_gpu_controller.providers.base import (
+    ChecksumMismatchError,
+    FileEntry,
+    Provider,
+    ProviderUnavailableError,
+)
 from cloud_gpu_controller.schema import validate_relative_path
 
 
@@ -98,7 +103,7 @@ class Downloader:
 
     # ----------------------------------------------------------------- transfer
     def fetch(self, *, job_id: str, provider_id: str, entry: FileEntry, dest_root: Path, kind: str,
-              deadline_at: int) -> Result:
+              deadline_at: int, max_total_bytes: int | None = None) -> Result:
         try:
             validate_relative_path(entry.path)
             dest = safe_join(dest_root, entry.path)
@@ -117,7 +122,8 @@ class Downloader:
         if row is None or stale or row["expected_sha256"] != entry.sha256 or row["size"] != entry.size:
             others = self.committed_bytes(job_id) - (row["size"] if row is not None and row["status"] != "failed"
                                                      else 0)
-            if others + entry.size > self.limits.max_total_bytes:
+            total_limit = min(self.limits.max_total_bytes, max_total_bytes or self.limits.max_total_bytes)
+            if others + entry.size > total_limit:
                 return self._reject(job_id, entry, kind, "job output exceeds the total transfer limit")
             if row is None and self.file_count(job_id) >= self.limits.max_files:
                 return self._reject(job_id, entry, kind, "job output exceeds the file count limit")
@@ -175,6 +181,97 @@ class Downloader:
         os.replace(part, dest)
         self._save(job_id, entry.path, status="complete", reason=None)
         return Result(Status.COMPLETE, entry.path)
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+class Uploader:
+    """Bounded, resumable, verified input uploads from the controller to an instance.
+
+    The instance holds the truth about how many bytes it has (``input_state``), so a
+    retry after an interruption or a controller restart sends only the rest. The instance
+    publishes a file only after it has checked size and sha256 itself (``commit_input``);
+    a mismatch discards the partial copy and counts an attempt. The local file is checked
+    against the declared hash before the first byte leaves, and the deadline before every
+    chunk. Providers without chunked uploads get the whole file in one call.
+    """
+
+    def __init__(self, db: Database, provider: Provider, clock: Callable[[], int], limits: TransferLimits) -> None:
+        self.db = db
+        self.provider = provider
+        self.clock = clock
+        self.limits = limits
+
+    def _row(self, job_id: str, path: str):  # type: ignore[no-untyped-def]
+        return self.db.conn.execute("SELECT * FROM uploads WHERE job_id = ? AND path = ?", (job_id, path)).fetchone()
+
+    def _save(self, job_id: str, path: str, **fields: object) -> None:
+        fields["updated_at"] = self.clock()
+        with self.db.transaction() as conn:
+            conn.execute("UPDATE uploads SET " + ", ".join(f"{k} = ?" for k in fields)
+                         + " WHERE job_id = ? AND path = ?", (*fields.values(), job_id, path))
+
+    def upload(self, *, job_id: str, provider_id: str, path: str, source: Path, sha256: str, size: int,
+               deadline_at: int) -> Result:
+        row = self._row(job_id, path)
+        if row is not None and row["status"] == "complete":
+            return Result(Status.COMPLETE, path)
+        if row is not None and row["status"] == "failed":
+            return Result(Status.REJECTED, path, row["reason"] or "failed")
+        if row is None:
+            if not source.is_file() or source.stat().st_size != size or file_sha256(source) != sha256:
+                return Result(Status.REJECTED, path, "local input does not match its declared size and sha256")
+            with self.db.transaction() as conn:
+                conn.execute("INSERT OR IGNORE INTO uploads(job_id, path, sha256, size, updated_at) "
+                             "VALUES (?, ?, ?, ?, ?)", (job_id, path, sha256, size, self.clock()))
+            row = self._row(job_id, path)
+        if self.clock() >= deadline_at:
+            return Result(Status.DEADLINE, path, "deadline reached before upload")
+        if not getattr(self.provider, "supports_chunked_upload", False):
+            try:
+                self.provider.upload_file(provider_id, path, source.read_bytes())
+            except ProviderUnavailableError as exc:
+                return Result(Status.INTERRUPTED, path, str(exc))
+            self._save(job_id, path, offset=size, status="complete")
+            return Result(Status.COMPLETE, path)
+        try:
+            remote = self.provider.input_state(provider_id, path)
+            offset = remote.size
+            if not remote.complete:
+                if offset > size:
+                    offset = size  # more than declared: the commit below rejects and discards it
+                with open(source, "rb") as fh:
+                    while offset < size:
+                        if self.clock() >= deadline_at:
+                            self._save(job_id, path, offset=offset)
+                            return Result(Status.DEADLINE, path, "deadline reached during upload")
+                        fh.seek(offset)
+                        chunk = fh.read(min(self.limits.chunk_bytes, size - offset))
+                        remote = self.provider.upload_chunk(provider_id, path, offset, chunk)
+                        if remote.size == offset and not remote.complete:
+                            return Result(Status.INTERRUPTED, path, f"upload made no progress at byte {offset}")
+                        offset = remote.size  # the instance's count is the truth (409 resyncs it)
+                        self._save(job_id, path, offset=offset)
+                        if remote.complete:
+                            break
+            self.provider.commit_input(provider_id, path, sha256, size)
+        except ProviderUnavailableError as exc:
+            return Result(Status.INTERRUPTED, path, f"upload interrupted: {exc}")
+        except ChecksumMismatchError as exc:
+            attempts = int(row["attempts"]) + 1
+            if attempts >= self.limits.max_attempts:
+                self._save(job_id, path, offset=0, attempts=attempts, status="failed", reason=str(exc))
+                return Result(Status.REJECTED, path, f"{exc} after {attempts} attempt(s)")
+            self._save(job_id, path, offset=0, attempts=attempts)
+            return Result(Status.INTERRUPTED, path, f"{exc}; uploading again")
+        self._save(job_id, path, offset=size, status="complete", reason=None)
+        return Result(Status.COMPLETE, path)
 
 
 def discard_partials(root: Path) -> int:

@@ -24,6 +24,12 @@ class Estimate:
     storage_micros: int
     temporary_storage_gb: int
     model_cache_micros: int = 0  # share of the total caused by the model cache (already included)
+    provisioning_seconds: int = 0
+    container_start_seconds: int = 0
+    input_transfer_seconds: int = 0
+    output_transfer_seconds: int = 0
+    cleanup_seconds: int = 0
+    window_seconds: int = 0  # submission to deadline: every phase except cleanup that extends it
 
     @property
     def total_micros(self) -> int:
@@ -32,6 +38,19 @@ class Estimate:
     def lines(self) -> dict[str, int]:
         return {"compute": self.compute_micros, "overhead": self.overhead_micros, "storage": self.storage_micros}
 
+    def phases(self) -> dict[str, int]:
+        """Billable seconds per phase. They add up to ``billable_seconds``, which every
+        money line is priced on: nothing a job does is outside the reservation."""
+        return {
+            "provisioning": self.provisioning_seconds,
+            "model_download": self.model_download_seconds,
+            "container_start": self.container_start_seconds,
+            "input_transfer": self.input_transfer_seconds,
+            "execution": self.runtime_seconds,
+            "output_transfer": self.output_transfer_seconds,
+            "cleanup": self.cleanup_seconds,
+        }
+
 
 def model_download_seconds(download_gb: Decimal, mbps: int) -> int:
     if download_gb <= 0:
@@ -39,14 +58,30 @@ def model_download_seconds(download_gb: Decimal, mbps: int) -> int:
     return math.ceil(download_gb * 8000 / mbps)
 
 
+def transfer_seconds(size_bytes: int, mbps: int) -> int:
+    if size_bytes <= 0:
+        return 0
+    return math.ceil(Decimal(size_bytes) * 8 / (Decimal(mbps) * 1_000_000))
+
+
 def estimate_job(spec: JobSpec, policy: Policy, prices: PriceBook, now: int) -> Estimate:
     offer, storage = prices.quote(spec.resources.gpu_type, spec.resources.gpu_count, now, policy)
     rate = offer.hourly_rate_micros
+    oh = policy.overhead
     runtime = spec.limits.max_runtime_minutes * 60
-    download = model_download_seconds(spec.model_cache.download_gb, policy.overhead.model_download_mbps)
-    fixed_overhead = (policy.overhead.provisioning_minutes + policy.overhead.teardown_minutes) * 60
-    overhead_seconds = fixed_overhead + download
+    download = model_download_seconds(spec.model_cache.download_gb, oh.model_download_mbps)
+    provisioning = oh.provisioning_minutes * 60
+    container_start = oh.container_start_minutes * 60
+    cleanup = oh.teardown_minutes * 60
+    mbps = oh.transfer_mbps or oh.model_download_mbps
+    output_mb = spec.limits.max_output_mb if spec.limits.max_output_mb is not None else oh.default_output_mb
+    input_transfer = transfer_seconds(sum(i.size_bytes for i in spec.inputs), mbps)
+    output_transfer = transfer_seconds(output_mb * 1_000_000, mbps)
+    overhead_seconds = provisioning + container_start + download + input_transfer + output_transfer + cleanup
     billable = runtime + overhead_seconds
+    window = runtime + provisioning + container_start + download
+    if oh.transfer_mbps is not None:
+        window += input_transfer + output_transfer
 
     compute = rate_cost_micros(rate, runtime)
     overhead = rate_cost_micros(rate, overhead_seconds)
@@ -77,4 +112,10 @@ def estimate_job(spec: JobSpec, policy: Policy, prices: PriceBook, now: int) -> 
         storage_micros=storage_cost,
         temporary_storage_gb=res.container_disk_gb + res.temp_volume_gb,
         model_cache_micros=cache_micros if download else 0,
+        provisioning_seconds=provisioning,
+        container_start_seconds=container_start,
+        input_transfer_seconds=input_transfer,
+        output_transfer_seconds=output_transfer,
+        cleanup_seconds=cleanup,
+        window_seconds=window,
     )

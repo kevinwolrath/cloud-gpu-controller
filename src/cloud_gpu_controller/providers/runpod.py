@@ -45,7 +45,9 @@ from cloud_gpu_controller.credentials import ProviderCredential
 from cloud_gpu_controller.providers.base import (
     AccountBalance,
     AmbiguousCreateError,
+    AuthorizationError,
     BillingStatement,
+    FileEntry,
     GpuOffer,
     InstanceRequest,
     LiveModeDisabledError,
@@ -54,11 +56,16 @@ from cloud_gpu_controller.providers.base import (
     ProviderError,
     ProviderResource,
     ProviderUnavailableError,
+    RemoteInput,
     ResourceKind,
     ResourceStatus,
     StorageRates,
+    UnsupportedCapabilityError,
+    WorkloadSpec,
+    WorkloadStatus,
     is_managed,
 )
+from cloud_gpu_controller.providers.runpod_channel import AGENT_PORT, BOOTSTRAP, PodChannel, agent_environment
 from cloud_gpu_controller.secretscan import RULES
 
 log = logging.getLogger(__name__)
@@ -211,7 +218,7 @@ def parse_time(value: str) -> int:
 class RunPodProvider(Provider):
     name = "runpod"
     billable = True
-    supports_workload_channel = False  # no file API on pods; see docs/providers/runpod.md
+    supports_chunked_upload = True
 
     def __init__(self, *, api_key: str | ProviderCredential, transport: Transport, install_id: str,
                  clock: Callable[[], int], storage_rates: StorageRates | None, data_center_id: str | None = None,
@@ -219,7 +226,10 @@ class RunPodProvider(Provider):
                  request_timeout: float = 20.0, max_retries: int = 3, max_pages: int = 20, page_size: int = 100,
                  max_response_bytes: int = 2_000_000, billing_settle_seconds: int = 3600,
                  consistency_seconds: int = 60, sleep: Callable[[float], None] = time.sleep,
-                 role: Literal["controller", "supervisor"] = "controller") -> None:
+                 role: Literal["controller", "supervisor"] = "controller",
+                 channel_secret: bytes | ProviderCredential | None = None, channel_transport: Transport | None = None,
+                 agent_python: str = "python3", agent_port: int = AGENT_PORT,
+                 max_input_bytes: int = 64 * 1024 ** 3) -> None:
         self._key = api_key
         self._transport = transport
         self.install_id = install_id
@@ -237,6 +247,21 @@ class RunPodProvider(Provider):
         self.consistency_seconds = consistency_seconds
         self._sleep = sleep
         self.role = role
+        self.agent_python = agent_python
+        self.agent_port = agent_port
+        self.max_input_bytes = max_input_bytes
+        self._names: dict[str, str] = {}
+        self._channel: PodChannel | None = None
+        if channel_secret is not None:
+            secret = channel_secret.reveal() if isinstance(channel_secret, ProviderCredential) else channel_secret
+            raw = secret.encode() if isinstance(secret, str) else secret
+            self._channel = PodChannel(secret=raw.strip(), transport=channel_transport or UrllibTransport(10_000_000),
+                                       port=agent_port, redact=self._redact)
+
+    @property
+    def supports_workload_channel(self) -> bool:  # type: ignore[override]
+        """True only with a channel secret: without one, RunPod jobs are refused at submission."""
+        return self._channel is not None
 
     def __repr__(self) -> str:
         return f"RunPodProvider(install_id={self.install_id!r}, role={self.role!r}, api_key=<redacted>)"
@@ -317,6 +342,8 @@ class RunPodProvider(Provider):
                         raise ProviderError(f"unparseable response from {path}") from exc
                 if resp.status == 404 and allow_404:
                     return None
+                if resp.status in (401, 403):
+                    raise self._auth_error(method, path, resp)
                 if resp.status != 429 and resp.status < 500:
                     log.warning("runpod %s %s rejected: %s %s", method, path, resp.status, self._error_detail(resp))
                     raise ProviderError(f"RunPod {method} {path} failed with {resp.status}: "
@@ -326,6 +353,12 @@ class RunPodProvider(Provider):
                 self._sleep(self._backoff(attempt, resp))
         raise ProviderUnavailableError(f"RunPod {method} {path} unavailable after {self.max_retries + 1} "
                                        f"attempts ({last})")
+
+    def _auth_error(self, method: str, path: str, resp: HttpResponse) -> AuthorizationError:
+        what = ("invalid API key (401)" if resp.status == 401
+                else "API key lacks permission for this action (403)")
+        log.error("runpod %s %s refused: %s", method, path, what)
+        return AuthorizationError(f"RunPod {method} {path}: {what}; {self._error_detail(resp)}")
 
     @staticmethod
     def _parse(model: type[_Model], data: Any, what: str, error: type[ProviderError] = ProviderError) -> Any:
@@ -379,6 +412,7 @@ class RunPodProvider(Provider):
 
     # ----------------------------------------------------------------- resources
     def _pod_resource(self, pod: _Pod) -> ProviderResource:
+        self._names[pod.id] = pod.name
         return ProviderResource(pod.id, ResourceKind.INSTANCE, pod.name, _STATUS[pod.status], parse_time(pod.createdAt),
                                 hourly_rate_micros=usd_to_micros(pod.cost), size_gb=pod.disk)
 
@@ -398,6 +432,17 @@ class RunPodProvider(Provider):
             "cmd": list(request.command), "env": dict(request.env), "ports": [],
             "stopAt": rfc3339(request.stop_at),
         }
+        if self._channel is not None:
+            # The pod runs our agent as PID 1; the workload command and env go to the agent
+            # at start. When the agent exits, RunPod terminates the pod (no restart, no disk).
+            body.update({
+                "entrypoint": [self.agent_python, "-c", BOOTSTRAP], "cmd": [],
+                "env": agent_environment(token=self._channel.token(request.name), port=self.agent_port,
+                                         deadline=request.stop_at, start_by=request.start_by,
+                                         max_input_bytes=self.max_input_bytes),
+                "ports": [f"{self.agent_port}/http"],
+                "restarts": {"policy": "NEVER", "terminateOnExit": True},
+            })
         if self.data_center_id:
             body["dataCenterIds"] = [self.data_center_id]
         if request.volume_id:
@@ -417,7 +462,10 @@ class RunPodProvider(Provider):
                 raise AmbiguousCreateError("create accepted but the response could not be verified") from None
             if pod.name != request.name:
                 raise AmbiguousCreateError("create response names a different resource")
+            self._names[pod.id] = pod.name
             return self._pod_resource(pod)
+        if resp.status in (401, 403):
+            raise self._auth_error("POST", "/v2/pods", resp)
         if resp.status == 202:
             self._cancel_queued(resp)
             raise ProviderError("RunPod queued the pod instead of creating it; the queued request was cancelled")
@@ -447,6 +495,8 @@ class RunPodProvider(Provider):
             raise AmbiguousCreateError(f"volume create outcome unknown: {type(exc).__name__}") from None
         if resp.status >= 500:
             raise AmbiguousCreateError(f"volume create outcome unknown: HTTP {resp.status}")
+        if resp.status in (401, 403):
+            raise self._auth_error("POST", "/v2/network-volumes", resp)
         if resp.status in (200, 201):
             try:
                 return self._volume_resource(_Volume.model_validate(json.loads(resp.body)))
@@ -490,6 +540,90 @@ class RunPodProvider(Provider):
             raise ProviderError(f"refusing to delete volume {provider_id}: not owned by this installation")
         self._read("DELETE", f"/v2/network-volumes/{quote(provider_id)}", allow_404=True)
 
+    # ----------------------------------------------------------------- workload channel
+    def _pod_name(self, provider_id: str) -> tuple[PodChannel, str]:
+        if self._channel is None:
+            raise UnsupportedCapabilityError(
+                "runpod: no channel secret configured (provider.runpod.channel_secret_file)")
+        name = self._names.get(provider_id)
+        if name is None:
+            pod = self._get_pod(provider_id)
+            if pod is None:
+                raise ProviderError(f"pod {provider_id} not found")
+            name = pod.name
+        if not is_managed(name, self.install_id):
+            raise ProviderError(f"refusing to talk to {provider_id}: not owned by this installation")
+        return self._channel, name
+
+    def input_state(self, provider_id: str, path: str) -> RemoteInput:
+        channel, name = self._pod_name(provider_id)
+        return channel.input_state(provider_id, name, path)
+
+    def upload_chunk(self, provider_id: str, path: str, offset: int, data: bytes) -> RemoteInput:
+        channel, name = self._pod_name(provider_id)
+        return channel.upload_chunk(provider_id, name, path, offset, data)
+
+    def commit_input(self, provider_id: str, path: str, sha256: str, size: int) -> None:
+        channel, name = self._pod_name(provider_id)
+        channel.commit_input(provider_id, name, path, sha256, size)
+
+    def upload_file(self, provider_id: str, path: str, data: bytes) -> None:
+        """Whole-file upload through the same verified, resumable protocol."""
+        import hashlib
+
+        state = self.input_state(provider_id, path)
+        if state.complete:
+            self.commit_input(provider_id, path, hashlib.sha256(data).hexdigest(), len(data))
+            return
+        offset = state.size if state.size <= len(data) else 0
+        step = 4 * 1024 * 1024
+        while offset < len(data):
+            offset = self.upload_chunk(provider_id, path, offset, data[offset:offset + step]).size
+        self.commit_input(provider_id, path, hashlib.sha256(data).hexdigest(), len(data))
+
+    def start_workload(self, provider_id: str, spec: WorkloadSpec) -> None:
+        channel, name = self._pod_name(provider_id)
+        channel.start(provider_id, name, spec)
+
+    def workload_status(self, provider_id: str) -> WorkloadStatus:
+        channel, name = self._pod_name(provider_id)
+        return channel.status(provider_id, name)
+
+    def read_file(self, provider_id: str, path: str, offset: int, length: int) -> bytes:
+        channel, name = self._pod_name(provider_id)
+        return channel.read(provider_id, name, path, offset, length)
+
+    def output_manifest(self, provider_id: str) -> tuple[FileEntry, ...]:
+        return self.workload_status(provider_id).manifest
+
+    def shutdown_workload(self, provider_id: str) -> None:
+        if self._channel is None:
+            return
+        channel, name = self._pod_name(provider_id)
+        channel.shutdown(provider_id, name)
+
+    # ----------------------------------------------------------------- credentials (REQ-40)
+    def verify_credentials(self) -> CredentialReport:
+        """Read-only probes. RunPod has no endpoint that reports a key's permissions, so
+        write access cannot be verified without a billable write and is not attempted."""
+        report = CredentialReport(role=self.role)
+        try:
+            account = self._read("GET", "/v2/account")
+        except AuthorizationError as exc:
+            report.problems.append(f"{self.role} key is invalid or not permitted to read the account: {exc}")
+            return report
+        report.valid = True
+        report.account_id = str(account.get("id")) if isinstance(account, dict) else None
+        for attr, method, path, query in (("can_list_pods", "GET", "/v2/pods", {"limit": 1}),
+                                          ("can_list_volumes", "GET", "/v2/network-volumes", {"limit": 1}),
+                                          ("can_read_billing", "GET", "/v2/billing/balance", None)):
+            try:
+                self._read(method, path, query)
+                setattr(report, attr, True)
+            except AuthorizationError:
+                report.problems.append(f"{self.role} key cannot {method} {path} (403)")
+        return report
+
     # ----------------------------------------------------------------- billing
     def _records(self, path: str, id_param: str, provider_id: str, since: int, until: int) -> list[_BillingRecord]:
         start = since - since % 3600
@@ -512,6 +646,17 @@ class RunPodProvider(Provider):
         # No records at all is treated as "not yet billed", never as "free": the reservation stays held.
         final = bool(records) and gone and now >= until + self.billing_settle_seconds
         return BillingStatement(provider_id, amount, final, min(covered, now))
+
+
+@dataclass
+class CredentialReport:
+    role: str
+    valid: bool = False
+    account_id: str | None = field(default=None, repr=False)
+    can_list_pods: bool = False
+    can_list_volumes: bool = False
+    can_read_billing: bool = False
+    problems: list[str] = field(default_factory=list)
 
 
 class _ClockAdapter:
@@ -551,8 +696,10 @@ def build_runpod_provider(config: Any, base_dir: Path, *, role: str = "controlle
     rates = None
     if rp.storage_rates_file:
         rates = load_storage_rates(resolve(base_dir, rp.storage_rates_file))
+    api_key = ProviderCredential(resolve(base_dir, key_file))
+    api_key.reveal()  # read and check the key file now: a missing or unsafe file fails at startup
     params: dict[str, Any] = {
-        "api_key": ProviderCredential(resolve(base_dir, key_file)),
+        "api_key": api_key,
         "transport": UrllibTransport(),
         "install_id": config.install_id,
         "clock": lambda: int(time.time()),
@@ -561,7 +708,14 @@ def build_runpod_provider(config: Any, base_dir: Path, *, role: str = "controlle
         "cloud": rp.cloud,
         "base_url": rp.base_url,
         "role": "supervisor" if role == "supervisor" else "controller",
+        "agent_python": rp.agent_python,
+        "agent_port": rp.agent_port,
+        "billing_settle_seconds": rp.billing_settle_seconds,
     }
+    if rp.channel_secret_file and role != "supervisor":  # the supervisor never talks to pods
+        secret = ProviderCredential(resolve(base_dir, rp.channel_secret_file))
+        secret.reveal()
+        params["channel_secret"] = secret
     params.update(overrides)
     return RunPodProvider(**params)
 

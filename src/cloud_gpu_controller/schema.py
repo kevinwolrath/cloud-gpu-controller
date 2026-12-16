@@ -31,7 +31,10 @@ _SLUG = r"^[a-z0-9][a-z0-9-]{0,62}$"
 _SHA256 = r"^[0-9a-f]{64}$"
 _IMAGE = re.compile(r"^[a-z0-9][a-z0-9._/:-]{0,254}@sha256:[0-9a-f]{64}$")
 _ENV_KEY = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}$")
-_RESERVED_ENV_PREFIXES = ("CGC_", "RUNPOD_", "AWS_", "GITHUB_", "DOCKER_")
+_RESERVED_ENV_PREFIXES = ("CGC_AGENT_", "RUNPOD_", "AWS_", "GITHUB_", "DOCKER_")
+# Names the controller, its CLI or the pod agent set. Other CGC_* names belong to workloads.
+_RESERVED_ENV_NAMES = frozenset({"CGC_INPUTS", "CGC_OUTPUTS", "CGC_WORK", "CGC_ALLOW_LIVE", "CGC_TOKEN",
+                                 "CGC_SERVER", "CGC_ADMIN_CONFIG"})
 _PATH_SEGMENT = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$")
 
 
@@ -109,11 +112,24 @@ class Limits(StrictModel):
     max_runtime_minutes: PositiveInt
     max_total_usd: PositiveUsd
     max_hourly_rate_usd: PositiveUsd
+    # Optional. Time allowed from the provisioning request until the workload has started;
+    # never longer than the job's own runtime window, and capped by its deadline.
+    startup_timeout_minutes: PositiveInt | None = None
+    # Optional. Upper bound on the job's total output size, priced as transfer time and enforced
+    # when outputs are collected.
+    max_output_mb: PositiveInt | None = None
 
     @field_validator("max_total_usd", "max_hourly_rate_usd", mode="before")
     @classmethod
     def _money(cls, value: object) -> Decimal:
         return _money_positive(value)
+
+    @model_validator(mode="after")
+    def _startup_within_window(self) -> Limits:
+        if self.startup_timeout_minutes is not None and self.startup_timeout_minutes > self.max_runtime_minutes:
+            raise ValueError("startup_timeout_minutes may not exceed max_runtime_minutes: the startup timeout "
+                             "never extends the authorised deadline")
+        return self
 
 
 class InputArtifact(StrictModel):
@@ -183,6 +199,8 @@ class JobSpec(StrictModel):
                 raise ValueError(f"invalid environment variable name: {key!r}")
             if key.startswith(_RESERVED_ENV_PREFIXES):
                 raise ValueError(f"environment variable {key!r} uses a reserved prefix")
+            if key in _RESERVED_ENV_NAMES:
+                raise ValueError(f"environment variable {key!r} is reserved")
         return value
 
     @model_validator(mode="after")

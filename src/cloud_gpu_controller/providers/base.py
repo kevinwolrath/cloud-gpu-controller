@@ -47,6 +47,16 @@ class UnsupportedCapabilityError(ProviderError):
     """The adapter cannot perform this operation for this provider."""
 
 
+class AuthorizationError(ProviderError):
+    """The credential is invalid (401) or lacks permission for the operation (403).
+
+    Never retried: a permission does not appear by asking again."""
+
+
+class ChecksumMismatchError(ProviderError):
+    """An uploaded file did not match its declared size and sha256; the partial copy was discarded."""
+
+
 class ResourceKind(StrEnum):
     INSTANCE = "instance"
     VOLUME = "volume"
@@ -96,6 +106,7 @@ class InstanceRequest:
     env: tuple[tuple[str, str], ...] = ()
     volume_id: str | None = None
     max_hourly_rate_micros: int = 0
+    start_by: int | None = None  # epoch seconds; the instance stops itself if no workload has started
 
 
 @dataclass(frozen=True)
@@ -123,6 +134,12 @@ class FileEntry:
     path: str
     sha256: str
     size: int
+
+
+@dataclass(frozen=True)
+class RemoteInput:
+    size: int                  # bytes held for this input (committed or partial)
+    complete: bool             # committed and verified on the instance
 
 
 @dataclass(frozen=True)
@@ -198,6 +215,8 @@ class Provider(ABC):
     # Whether the adapter can move files to and from a running instance (see below). Jobs are
     # refused at submission when it cannot, so no money is spent on a job that cannot run.
     supports_workload_channel: bool = True
+    # Whether inputs can be uploaded in resumable, server-verified chunks (see input_state).
+    supports_chunked_upload: bool = False
 
     # ----------------------------------------------------------------- workload channel
     # Moving files to and from a running instance and starting its workload. Adapters that
@@ -218,3 +237,20 @@ class Provider(ABC):
     def output_manifest(self, provider_id: str) -> tuple[FileEntry, ...]:
         """Files currently in the running workload's output directory (for checkpoints)."""
         raise UnsupportedCapabilityError(f"{self.name}: listing workload outputs is not supported")
+
+    # Resumable uploads (only when supports_chunked_upload is True).
+    def input_state(self, provider_id: str, path: str) -> RemoteInput:
+        raise UnsupportedCapabilityError(f"{self.name}: chunked upload is not supported")
+
+    def upload_chunk(self, provider_id: str, path: str, offset: int, data: bytes) -> RemoteInput:
+        raise UnsupportedCapabilityError(f"{self.name}: chunked upload is not supported")
+
+    def commit_input(self, provider_id: str, path: str, sha256: str, size: int) -> None:
+        """Ask the instance to verify size and sha256 and publish the input. Raises
+        :class:`ChecksumMismatchError` (and discards the partial copy) on a mismatch."""
+        raise UnsupportedCapabilityError(f"{self.name}: chunked upload is not supported")
+
+    def shutdown_workload(self, provider_id: str) -> None:
+        """Best effort: stop the workload so the instance can end itself. Termination
+        through the provider API is still required and confirmed separately."""
+        return None

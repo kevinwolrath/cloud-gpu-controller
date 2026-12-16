@@ -30,6 +30,7 @@ from cloud_gpu_controller.ledger import Ledger
 from cloud_gpu_controller.lifecycle import FINAL_STATES, JobState, Outcome, check_transition
 from cloud_gpu_controller.providers.base import (
     AmbiguousCreateError,
+    AuthorizationError,
     FileEntry,
     InstanceRequest,
     Provider,
@@ -43,7 +44,7 @@ from cloud_gpu_controller.providers.base import (
     owned_name,
 )
 from cloud_gpu_controller.schema import JobSpec
-from cloud_gpu_controller.transfer import Downloader, Status, TransferLimits, discard_partials
+from cloud_gpu_controller.transfer import Downloader, Status, TransferLimits, Uploader, discard_partials
 
 TERMINAL_STATUSES = (ResourceStatus.TERMINATED,)
 
@@ -63,7 +64,9 @@ class Scheduler:
                  provisioning_blocked: Callable[[], str | None] | None = None,
                  termination_alert_after: int = 3,
                  retention_allowed: Callable[[str], bool] | None = None, actor: str = "controller",
-                 transfer_limits: TransferLimits | None = None, workload_start_timeout_seconds: int = 600) -> None:
+                 transfer_limits: TransferLimits | None = None, workload_start_timeout_seconds: int = 600,
+                 register_job: Callable[[JobRecord], None] | None = None,
+                 release_job: Callable[[str], None] | None = None) -> None:
         self.db = db
         self.provider = provider
         self.jobs = jobs
@@ -78,7 +81,10 @@ class Scheduler:
         self.retention_allowed = retention_allowed or (lambda project: True)
         self.actor = actor
         self.workload_start_timeout_seconds = workload_start_timeout_seconds
+        self.register_job = register_job
+        self.release_job = release_job
         self.downloader = Downloader(db, provider, clock, transfer_limits or TransferLimits())
+        self.uploader = Uploader(db, provider, clock, transfer_limits or TransferLimits())
         self.crash_plan = CrashPlan()
 
     # ----------------------------------------------------------------- loop
@@ -181,6 +187,22 @@ class Scheduler:
                              missing_outputs=json.dumps(missing or []))
         return True
 
+    def startup_deadline(self, job: JobRecord, spec: JobSpec) -> int:
+        """When the workload must have started: the configured startup timeout (or the job's
+        shorter one), counted from the provisioning request, and never after the deadline."""
+        timeout = self.workload_start_timeout_seconds
+        if spec.limits.startup_timeout_minutes is not None:
+            timeout = min(timeout, spec.limits.startup_timeout_minutes * 60)
+        row = self.db.conn.execute("SELECT provisioning_started_at FROM jobs WHERE job_id = ?",
+                                   (job.job_id,)).fetchone()
+        started = row["provisioning_started_at"] if row is not None and row["provisioning_started_at"] else None
+        return min((started if started is not None else job.updated_at) + timeout, job.deadline_at)
+
+    def _permission_failure(self, job: JobRecord, action: str, exc: AuthorizationError) -> None:
+        self.alert("critical", f"job {job.job_id}: the provider credential lacks permission to {action}; "
+                   "fix the key's permissions (see docs/providers/runpod.md)",
+                   {"job_id": job.job_id, "action": action, "error": str(exc)})
+
     def _single_instance(self, job: JobRecord, owned: list[ProviderResource]) -> ProviderResource | None:
         """Keep one instance per job; terminate any duplicates (they stay tracked and billed)."""
         instances = [r for r in owned if r.kind == ResourceKind.INSTANCE]
@@ -236,6 +258,7 @@ class Scheduler:
             self.crash_plan.check("RESERVED:before_commit")
             self._transition(
                 conn, job, JobState.PROVISIONING, "provisioning intent recorded",
+                provisioning_started_at=self.clock(),
                 resource_name=owned_name(self.install_id, job.job_id, "i"),
                 volume_name=owned_name(self.install_id, job.job_id, "v") if spec.resources.temp_volume_gb else None,
             )
@@ -252,6 +275,9 @@ class Scheduler:
         if reason is not None:
             return self._to_terminating(job, reason, f"stopping during provisioning: {reason}",
                                         self._required_missing(spec, []))
+        if now >= self.startup_deadline(job, spec):
+            return self._to_terminating(job, Outcome.FAILED, "startup timeout: the instance was not ready in time; "
+                                        "the reservation is not extended", self._required_missing(spec, []))
         row = self.db.conn.execute("SELECT volume_name, volume_id FROM jobs WHERE job_id = ?",
                                    (job.job_id,)).fetchone()
         if spec.resources.temp_volume_gb and row["volume_id"] is None:
@@ -284,6 +310,8 @@ class Scheduler:
             return False
 
         if job.create_requested_at is None:
+            if not self._registered(job):
+                return False
             return self._create(job, spec)
         waited = now - job.create_requested_at
         if waited < self.provider.consistency_seconds:
@@ -292,11 +320,26 @@ class Scheduler:
         attempts = int(self.db.conn.execute("SELECT create_attempts FROM jobs WHERE job_id = ?",
                                             (job.job_id,)).fetchone()[0])
         if attempts < self.max_create_attempts:
+            if not self._registered(job):
+                return False
             self._note(job.job_id, "warning",
                        f"no instance visible {waited}s after create request; confirmed absent, requesting again")
             return self._create(job, spec)
         return self._to_terminating(job, Outcome.FAILED, "instance creation could not be confirmed; not retrying",
                                     self._required_missing(spec, []))
+
+    def _registered(self, job: JobRecord) -> bool:
+        """Register the job's deadline with the independent watchdog before anything can be
+        created. Without a watchdog hook this is a no-op; a failure means no create."""
+        if self.register_job is None:
+            return True
+        try:
+            self.register_job(job)
+        except Exception as exc:  # noqa: BLE001 - any failure blocks provisioning (fail closed)
+            self._note(job.job_id, "warning", f"watchdog registration failed ({type(exc).__name__}: {exc}); "
+                                              "not provisioning until it succeeds")
+            return False
+        return True
 
     def _create(self, job: JobRecord, spec: JobSpec) -> bool:
         now = self.clock()
@@ -317,6 +360,7 @@ class Scheduler:
             image=spec.image, command=tuple(spec.command), container_disk_gb=spec.resources.container_disk_gb,
             stop_at=job.deadline_at + self.teardown_grace_seconds, env=tuple(sorted(spec.env.items())),
             volume_id=row["volume_id"], max_hourly_rate_micros=spec.max_hourly_rate_micros,
+            start_by=self.startup_deadline(job, spec),
         )
         try:
             resource = self.provider.create_instance(request)
@@ -325,6 +369,10 @@ class Scheduler:
             return True
         except ProviderUnavailableError:
             raise
+        except AuthorizationError as exc:  # never retried: asking again will not grant a permission
+            self._permission_failure(job, "create instances", exc)
+            return self._to_terminating(job, Outcome.FAILED, f"create refused: {exc}",
+                                        self._required_missing(spec, []))
         except ProviderError as exc:
             if row["create_attempts"] < self.max_create_attempts:
                 self._note(job.job_id, "warning", f"create refused ({exc}); nothing was created")
@@ -361,27 +409,7 @@ class Scheduler:
         started = bool(self.db.conn.execute("SELECT workload_started FROM jobs WHERE job_id = ?",
                                             (job.job_id,)).fetchone()[0])
         if not started:
-            try:
-                for item in spec.inputs:  # only declared, hash-verified inputs are ever uploaded
-                    self.provider.upload_file(job.provider_id, item.path,
-                                              self.jobs.input_path(job.job_id, item.path).read_bytes())
-                self.provider.start_workload(job.provider_id, WorkloadSpec(
-                    command=tuple(spec.command), env=tuple(sorted(spec.env.items())),
-                    outputs=tuple(o.path for o in spec.outputs),
-                    checkpoint_dir=spec.checkpoints.path if spec.checkpoints else None,
-                ))
-            except ProviderError as exc:
-                # Do not burn budget until the deadline if the workload cannot be started at all.
-                waited = self.clock() - job.updated_at  # updated_at: when the job became RUNNING
-                if waited >= self.workload_start_timeout_seconds:
-                    return self._to_terminating(job, Outcome.FAILED, f"workload not started within {waited}s: {exc}",
-                                                self._required_missing(spec, []))
-                self._note(job.job_id, "warning", f"workload start failed ({type(exc).__name__}: {exc}); retrying")
-                return False
-            self.crash_plan.check("RUNNING:after_provider_call")
-            self._set(job.job_id, workload_started=1)
-            self._note(job.job_id, "info", f"uploaded {len(spec.inputs)} input(s) and started workload")
-            return True
+            return self._start(job, spec)
         status = self.provider.workload_status(job.provider_id)
         if status.state != "exited":
             return self._poll_checkpoints(job, spec)
@@ -390,6 +418,49 @@ class Scheduler:
             self._transition(conn, job, JobState.COLLECTING, f"workload exited with code {status.exit_code}",
                              exit_code=status.exit_code)
         return True
+
+    def _start(self, job: JobRecord, spec: JobSpec) -> bool:
+        """Upload the declared, hash-verified inputs (resumably) and start the workload, all
+        before the startup deadline. The reservation is never extended for a slow start."""
+        assert job.provider_id is not None
+        if self.clock() >= self.startup_deadline(job, spec):
+            return self._to_terminating(job, Outcome.FAILED, "startup timeout: workload not started in time; "
+                                        "the reservation is not extended", self._required_missing(spec, []))
+        try:
+            for item in spec.inputs:
+                result = self.uploader.upload(job_id=job.job_id, provider_id=job.provider_id, path=item.path,
+                                              source=self.jobs.input_path(job.job_id, item.path),
+                                              sha256=item.sha256, size=item.size_bytes,
+                                              deadline_at=self.startup_deadline(job, spec))
+                if result.status == Status.INTERRUPTED:
+                    self._note(job.job_id, "warning", f"input {item.path}: {result.reason}")
+                    return False
+                if result.status == Status.DEADLINE:
+                    return self._to_terminating(job, Outcome.FAILED, f"startup timeout while uploading {item.path}",
+                                                self._required_missing(spec, []))
+                if result.status == Status.REJECTED:
+                    return self._to_terminating(job, Outcome.FAILED, f"input {item.path} rejected: {result.reason}",
+                                                self._required_missing(spec, []))
+            self.provider.start_workload(job.provider_id, WorkloadSpec(
+                command=tuple(spec.command), env=tuple(sorted(spec.env.items())),
+                outputs=tuple(o.path for o in spec.outputs),
+                checkpoint_dir=spec.checkpoints.path if spec.checkpoints else None,
+            ))
+        except AuthorizationError as exc:
+            self._permission_failure(job, "reach the workload", exc)
+            return self._to_terminating(job, Outcome.FAILED, f"workload channel refused: {exc}",
+                                        self._required_missing(spec, []))
+        except ProviderError as exc:
+            self._note(job.job_id, "warning", f"workload start failed ({type(exc).__name__}: {exc}); retrying "
+                                              "until the startup deadline")
+            return False
+        self.crash_plan.check("RUNNING:after_provider_call")
+        self._set(job.job_id, workload_started=1)
+        self._note(job.job_id, "info", f"uploaded {len(spec.inputs)} input(s) and started workload")
+        return True
+
+    def _output_limit(self, spec: JobSpec) -> int | None:
+        return spec.limits.max_output_mb * 1_000_000 if spec.limits.max_output_mb is not None else None
 
     def _poll_checkpoints(self, job: JobRecord, spec: JobSpec) -> bool:
         """Retrieve new checkpoints every ``interval_minutes`` so the local copy stays
@@ -477,7 +548,8 @@ class Scheduler:
             if kind not in kinds:
                 continue
             result = self.downloader.fetch(job_id=job.job_id, provider_id=job.provider_id, entry=entry,
-                                           dest_root=root, kind=kind, deadline_at=job.deadline_at)
+                                           dest_root=root, kind=kind, deadline_at=job.deadline_at,
+                                           max_total_bytes=self._output_limit(spec))
             if result.status == Status.DEADLINE:
                 deadline = True
                 break
@@ -512,11 +584,19 @@ class Scheduler:
         self.crash_plan.check("TERMINATING:before_provider_call")
         failures = 0
         for row in targets:
+            if row["kind"] == ResourceKind.INSTANCE.value and job.terminate_failures == 0:
+                try:  # best effort: a stopped agent makes the instance end itself even if the API call fails
+                    self.provider.shutdown_workload(row["provider_id"])
+                except ProviderError:
+                    pass
             try:
                 if row["kind"] == ResourceKind.INSTANCE.value:
                     self.provider.terminate_instance(row["provider_id"])
                 else:
                     self.provider.delete_volume(row["provider_id"])
+            except AuthorizationError as exc:
+                failures += 1
+                self._permission_failure(job, f"terminate {row['provider_id']}", exc)
             except ProviderError as exc:
                 failures += 1
                 self._note(job.job_id, "warning", f"termination of {row['provider_id']} failed: {exc}")
@@ -550,6 +630,11 @@ class Scheduler:
                              terminated_at=self.clock())
         discard_partials(self.jobs.job_dir(job.job_id) / "outputs")  # partial data is never published
         self.jobs.write_manifest(job.job_id)
+        if self.release_job is not None:
+            try:
+                self.release_job(job.job_id)
+            except Exception as exc:  # noqa: BLE001 - the watchdog keeps checking on its own
+                self._note(job.job_id, "warning", f"watchdog release failed: {type(exc).__name__}: {exc}")
         return True
 
     def teardown(self, job: JobRecord, listing: list[ProviderResource] | None) -> bool:

@@ -200,4 +200,33 @@ MIGRATIONS: list[tuple[int, str, list[str]]] = [
             "ALTER TABLE authorizations ADD COLUMN model_cache_micros INTEGER NOT NULL DEFAULT 0",
         ],
     ),
+    (
+        7,
+        "remote_execution",
+        [
+            # When the job entered PROVISIONING: the startup timeout counts from here.
+            "ALTER TABLE jobs ADD COLUMN provisioning_started_at INTEGER",
+            # Resumable, verified input uploads to the instance (one row per input file).
+            """CREATE TABLE uploads (
+                job_id TEXT NOT NULL REFERENCES jobs(job_id),
+                path TEXT NOT NULL,
+                sha256 TEXT NOT NULL,
+                size INTEGER NOT NULL,
+                offset INTEGER NOT NULL DEFAULT 0,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT 'pending',
+                reason TEXT,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (job_id, path)
+            )""",
+            # Independent watchdog (its own database): jobs registered by the controller.
+            """CREATE TABLE watchdog_jobs (
+                job_id TEXT PRIMARY KEY,
+                deadline_at INTEGER NOT NULL,
+                registered_at INTEGER NOT NULL,
+                released_at INTEGER,
+                retain_volumes INTEGER NOT NULL DEFAULT 0
+            )""",
+        ],
+    ),
 ]
