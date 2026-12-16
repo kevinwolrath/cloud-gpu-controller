@@ -1,4 +1,6 @@
 {
+  "tests/acceptance/test_issue10_app_smoke.py": "2b3859d0c1f7879f3c5d189b2cb9683e7d41195436c3b6e4ac07e6453ee29214",
+  "tests/acceptance/test_issue11_pilot.py": "9480a41e54f807f798a142a5e91cbc3d20a7c8c48aae2ac55b87de5c5cdc50a9",
   "tests/acceptance/test_issue1_foundation.py": "d4345432b2898215a6bc40cdfc7d4507f1ef5a90ee1f006c2a2bc4e945728381",
   "tests/acceptance/test_issue2_budget.py": "5fb5871b0eeb6892c634cb0f54058f3d73488e7987fbe86e1ea7baf5e13158a3",
   "tests/acceptance/test_issue3_lifecycle.py": "689ea144639cd4bf376947c7c89818eb7098867c4398e6d8a702be1e90cc2a64",
