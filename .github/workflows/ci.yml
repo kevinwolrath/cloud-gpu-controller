@@ -1,0 +1,39 @@
+name: ci
+
+# Offline safety suite. No repository secrets, no provider credentials, no live mode.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.12"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Clean install
+        run: python -m pip install -e ".[dev]"
+      - name: CLI help
+        run: cgc --help
+      - name: Pre-pull pinned test image (Linux only; tests themselves run offline)
+        if: runner.os == 'Linux'
+        run: docker pull busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+      - name: Lint
+        run: ruff check .
+      - name: Secret scan
+        run: cgc secrets scan
+      - name: Tests (outbound network blocked by tests/conftest.py)
+        run: python -m pytest -q -rs

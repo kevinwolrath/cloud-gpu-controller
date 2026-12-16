@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-16T00:00:00Z",
+  "completed_issues": [],
+  "current_issue": 1,
+  "next_task": "NEXT_TASK.md",
+  "stop_before_issue": 7,
+  "test_command": "python -m pytest -q",
+  "handover_files": ["AGENTS.md", "CURRENT_STATE.md", "TECHNIQUE.md", "NEXT_TASK.md", "checkpoints/CURRENT.json"]
+}

@@ -1,0 +1,28 @@
+# Technique
+
+How work on this repository is done, so results stay comparable across agents.
+
+## Per issue
+
+1. Read the issue body and all comments. Map every `REQ-xx` to at least one test.
+2. Write the acceptance tests in `tests/acceptance/test_issue<N>_*.py`. Mark each with
+   `@pytest.mark.req("REQ-xx")`.
+3. Freeze them: `python scripts/freeze_acceptance.py tests/acceptance/test_issue<N>_*.py`.
+   Commit them as `test(#N): freeze acceptance tests` **before** any implementation.
+   The manifest is append-only. `tests/test_frozen_acceptance.py` fails if a frozen
+   file changes.
+4. Implement in small commits that reference `(#N)`.
+5. Run the full gate: `ruff check .`, `cgc secrets scan`, `python -m pytest -rA`.
+6. Write evidence to `evidence/issue-<N>/`: the pytest log, a requirement-to-test
+   map and a diffstat. Use `python scripts/evidence.py <N>`.
+7. Update the handover files and `checkpoints/CURRENT.json`. Push, comment on the
+   issue with the evidence, and close it only when every REQ passes.
+
+## Engineering conventions
+
+- Money is integer micro-dollars (`money.py`). Never use floats for money.
+- Every multi-process-safe write uses `Database.transaction()` (`BEGIN IMMEDIATE`).
+- Schema changes are new numbered migrations in `migrations.py`. Never edit old ones.
+- Pure rules (policy, estimate, ledger maths) stay free of I/O, so they can be tested directly.
+- Fault injection uses explicit hooks (`faults.py`), never monkeypatching of core code.
+- Tests run offline: `tests/conftest.py` blocks every non-loopback connection.
