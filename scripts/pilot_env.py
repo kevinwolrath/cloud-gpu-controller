@@ -25,6 +25,7 @@ import json
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import sysconfig
@@ -117,17 +118,48 @@ def _health(url: str) -> bool:
         return False
 
 
+def _tail(log: Path, lines: int = 40) -> str:
+    try:
+        text = log.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:]
+    except OSError:
+        return f"(no log at {log})"
+    return "\n".join(text) or "(log is empty)"
+
+
+def _port_free(host: str, port: int) -> bool:
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    with socket.socket(family, socket.SOCK_STREAM) as sock:
+        try:
+            sock.bind((host, port))
+        except OSError:
+            return False
+    return True
+
+
+def _fail(what: str, log: Path) -> SystemExit:
+    return SystemExit(f"error: the {what} did not start. Last lines of {log}:\n{_tail(log)}")
+
+
 def _spawn(cgc: str, args: list[str], log: Path, cwd: Path) -> int:
     log.parent.mkdir(parents=True, exist_ok=True)
-    kwargs: dict = {}
+    attempts: list[dict] = [{"start_new_session": True}]
     if os.name == "nt":
-        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
-    else:
-        kwargs["start_new_session"] = True
+        detached = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
+        # Leave the caller's job object when allowed, so a sandbox that kills its job when a
+        # command ends does not take the controller with it; fall back when breakaway is denied.
+        attempts = [{"creationflags": detached | subprocess.CREATE_BREAKAWAY_FROM_JOB},
+                    {"creationflags": detached}]
     with open(log, "ab") as out:
-        proc = subprocess.Popen([cgc, *args], stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                env=_env(), cwd=cwd, **kwargs)
-    return proc.pid
+        for i, kwargs in enumerate(attempts):
+            try:
+                proc = subprocess.Popen([cgc, *args], stdout=out, stderr=subprocess.STDOUT,
+                                        stdin=subprocess.DEVNULL, env=_env(), cwd=cwd, **kwargs)
+            except OSError:
+                if i == len(attempts) - 1:
+                    raise
+                continue
+            return proc.pid
+    raise AssertionError("unreachable")
 
 
 def up(args: argparse.Namespace) -> dict:
@@ -140,6 +172,8 @@ def up(args: argparse.Namespace) -> dict:
         raise SystemExit(f"error: {base} already holds a pilot environment; use a new --dir")
     cgc = _cgc(args.cgc)
     host = args.host
+    if not _port_free(host, args.port):
+        raise SystemExit(f"error: {host}:{args.port} is already in use; pick another --port")
     url = f"http://{'127.0.0.1' if host in ('0.0.0.0', '::') else host}:{args.port}"  # noqa: S104
 
     (operator / "state").mkdir(parents=True)
@@ -172,19 +206,21 @@ def up(args: argparse.Namespace) -> dict:
     (handout / "inputs" / "data").mkdir(parents=True)
     (handout / "inputs" / "data" / "input.txt").write_bytes(INPUT)
 
-    pids = {"controller": _spawn(cgc, ["serve", "--config", cfg], operator / "logs" / "controller.log", operator)}
-    end = time.time() + 30
+    logs = operator / "logs"
+    pids = {"controller": _spawn(cgc, ["serve", "--config", cfg], logs / "controller.log", operator)}
+    pids_file.write_text(json.dumps(pids), encoding="utf-8")
+    end = time.time() + args.start_timeout
     while not _health(url):
         if time.time() > end or not _alive(pids["controller"]):
             _stop(pids["controller"])
-            raise SystemExit(f"error: the controller did not start; see {operator / 'logs' / 'controller.log'}")
+            raise _fail("controller", logs / "controller.log")
         time.sleep(0.2)
-    pids["supervisor"] = _spawn(cgc, ["supervisor", "run", "--config", cfg], operator / "logs" / "supervisor.log",
-                                operator)
+    pids["supervisor"] = _spawn(cgc, ["supervisor", "run", "--config", cfg], logs / "supervisor.log", operator)
     pids_file.write_text(json.dumps(pids), encoding="utf-8")
     time.sleep(1)
     if not _alive(pids["supervisor"]):
-        raise SystemExit(f"error: the supervisor did not start; see {operator / 'logs' / 'supervisor.log'}")
+        _stop(pids["controller"])
+        raise _fail("supervisor", logs / "supervisor.log")
     return {"server": url, "listen": f"{host}:{args.port}", "handout": str(handout), "operator": str(operator),
             "provider": "simulator", "live_mode": False, "time_scale": args.time_scale, "pids": pids,
             "warning": None if host in ("127.0.0.1", "localhost", "::1") else
@@ -193,7 +229,11 @@ def up(args: argparse.Namespace) -> dict:
 
 def status(args: argparse.Namespace) -> dict:
     base: Path = args.dir.resolve()
-    pids = json.loads((base / "operator" / "pids.json").read_text(encoding="utf-8"))
+    pids_file = base / "operator" / "pids.json"
+    if not pids_file.exists():
+        raise SystemExit(f"error: no pilot environment was started in {base} (run up; if up failed, "
+                         "read its error and start again with a new --dir)")
+    pids = json.loads(pids_file.read_text(encoding="utf-8"))
     conn = json.loads((base / "handout" / "connection.json").read_text(encoding="utf-8"))
     out = {"server": conn["server"], "healthy": _health(conn["server"]), "handout": str(base / "handout")}
     for name, pid in pids.items():
@@ -235,6 +275,8 @@ def main(argv: list[str]) -> int:
                            help="Listen address. Keep loopback unless the pilot runs on another machine.")
             p.add_argument("--port", type=int, default=8770)
             p.add_argument("--time-scale", type=int, default=60, help="Simulated seconds per real second.")
+            p.add_argument("--start-timeout", type=float, default=90,
+                           help="Seconds to wait for the controller to answer /v1/health.")
     args = parser.parse_args(argv)
     result = {"up": up, "status": status, "revoke": revoke, "down": down}[args.command](args)
     print(json.dumps(result, indent=2))

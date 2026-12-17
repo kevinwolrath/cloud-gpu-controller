@@ -157,6 +157,11 @@ python scripts/pilot_env.py down --dir ~/cgc-pilot        # revoke the pilot tok
   answers it with `403`. `pilot_env.py revoke` disables it at once.
 - `--host 0.0.0.0` exposes the controller to other machines **over plain HTTP**. Use it only
   on a trusted network, or put a TLS proxy or an SSH tunnel in front.
+- If `up` fails, it prints the reason with the last lines of the controller or supervisor
+  log (a busy port is reported before anything starts). Start again with a new `--dir`.
+  `--start-timeout` (default 90 s) allows for slow first starts, such as on Windows with
+  antivirus scanning. On Windows the processes leave the caller's job object when the job
+  allows it, so a sandbox that ends its job after each command does not stop them.
 - The pilot policy (`pilot/policy.json`): project budget $3.00, global $5.00, one GPU at a
   time, live mode off. Scenario files are in `pilot/scenarios/`.
 
